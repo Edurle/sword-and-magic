@@ -1,6 +1,6 @@
 class_name SkillBook
 extends RefCounted
-## 玩家的技能(纯数据, 不依赖场景节点): SP、每个技能的等级、技能栏、冷却。
+## 玩家的技能(纯数据, 不依赖场景节点): SP、每个技能的等级、符文、技能栏、冷却。
 ## 由 Player 持有一份; 界面(SkillUI)读它、调用这里的方法, Player 按被动技能刷新能力、施放技能。
 ##
 ## 规则(和 DNF 一样):
@@ -9,6 +9,7 @@ extends RefCounted
 ##   - 天生具备的技能(技能表里 granted: true): 进到它那一档职业的时候学到 1 级、不花 SP、不看等级和前置(Player.advance_to);
 ##     自己花 SP 学不了第 1 级, 退也退不掉第 1 级, 技能重置也留着它; 第 2 级起照常花 SP 学(算 SP 的时候第 1 级不算)
 ##   - 旧档和换职业时只保留职业链内和公共技能，移除越界的等级、锁、冷却和快捷键。SP 按剩下的等级重算，不扣重置费。
+##   - 每个已学且本职业可用的攻击技能可刻一枚符文，不占技能栏。退到零级或离开适用职业才移除，技能升降级和挪快捷键不改变符文。
 ##   - 技能锁(和 DNF 一样): 学了的主动技能右键锁上(locked), 指令(搓招)就放不出它, 只能用技能栏的键(见 Player._command_skill)
 ##   - 只能退最后一级, 返还那一级的 SP; 别的已学技能把它当前置时, 不能退到那个前置要求的等级以下
 ##   - 技能栏只放主动技能, 一个技能只能放一格(挪到另一格 = 移过去)
@@ -20,9 +21,10 @@ extends RefCounted
 ##   - 冷却缩减 / 冷却恢复速度(任务 67, 和 DNF 一样): 技能表里的冷却乘一个倍率(cooldown_scale, 人物的属性合出来的, 见 cooldown_scale_of)——
 ##     冷却缩减乘 (1 - 缩减%), 冷却恢复速度再除以 (1 + 速度%), 两种算在同一个上限里(配置里 70%)。出手那一刻取一次: 冷却中换了装备 / 增益到期,
 ##     正在走的冷却不变。重置冷却的道具 / 技能也走这里(reset_cooldowns / reset_cooldowns_except)
+##   - 符文冷却倍率作用于角色修正后的冷却，和装备、逆时砂共享冷却下限。试配和换符文不会改写已开始的冷却。
 ##   - 荒芜与装备日晷共用每帧一次的加速上限，局部加速只推进当下的冷却计时，不改技能总时长、装备倍率和其他战斗时钟。
 ##   - 任何改动都发 changed
-## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏 / 重置过几次 / 锁了指令的技能拼成一段数据, apply_save 套回来。冷却不存
+## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏 / 重置过几次 / 锁了指令的技能 / 已刻符文拼成一段数据, apply_save 套回来。冷却不存
 
 signal changed
 ## SP 变多了(升级给 SP 的时候调 add_sp; 开局的那一份是直接设的, 不发)
@@ -51,6 +53,8 @@ var resets := 0
 var class_id := JobDB.default_class()
 ## 锁了指令的技能(技能 id -> true): 指令放不出它, 技能栏的键照常。存盘
 var locked: Dictionary = {}
+## 技能 id -> 符文 id，同一种符文可用于多个技能。只存非空选择。
+var runes := {}
 
 func _init() -> void:
 	hotbar.resize(SLOT_COUNT)
@@ -161,7 +165,7 @@ func _available(id: String) -> bool:
 	return def != null and def.open_to(class_id)
 
 func _prune_foreign() -> void:
-	for entries: Dictionary in [ranks, locked, _cooldowns]:
+	for entries: Dictionary in [ranks, locked, runes, _cooldowns]:
 		for id: String in entries.keys():
 			if not _available(id):
 				entries.erase(id)
@@ -212,10 +216,11 @@ func forget(id: String) -> bool:
 	if int(ranks[id]) <= 0:
 		ranks.erase(id)
 		locked.erase(id)
+		runes.erase(id)
 	changed.emit()
 	return true
 
-## 全部退到 0 级, SP 全部返还。天生具备的技能留着第 1 级(它没花 SP, 是职业给的)、它们的锁也留着。
+## 全部退到 0 级, SP 全部返还。天生具备的技能留着第 1 级(它没花 SP, 是职业给的)、它们的锁和符文也留着。
 ## 技能栏上放的技能不动(变成没学的灰格子)。记一次重置(下一次更贵); 扣金币在 Player.reset_skills 里(它先扣钱再调这里)
 func reset_all() -> void:
 	var innate: Dictionary = {}
@@ -225,9 +230,10 @@ func reset_all() -> void:
 			innate[id] = 1
 	ranks.clear()
 	ranks.merge(innate)
-	for id in locked.keys():
-		if not ranks.has(id):
-			locked.erase(id)
+	for entries: Dictionary in [locked, runes]:
+		for id: String in entries.keys():
+			if not ranks.has(id):
+				entries.erase(id)
 	resets += 1
 	changed.emit()
 
@@ -237,6 +243,29 @@ func add_sp(amount: int) -> void:
 	sp_total += amount
 	sp_gained.emit(amount)
 	changed.emit()
+
+# ---------------------------------------------------------------- 技能符文
+## 刻入和读档用同一套职业、等级、招式类型限制。空字符串代表卸下，不作为可保存的符文。
+static func valid_rune(id: String, rune: String, job: String, learned: Dictionary) -> bool:
+	if rune == "" or int(learned.get(id,0)) <= 0:
+		return false
+	var def := SkillDB.skill(id)
+	return def != null and def.open_to(job) and RuneDB.supports(def,rune)
+
+func rune_for(id: String) -> String:
+	return runes.get(id,"")
+
+func inscribe(id: String, rune: String) -> bool:
+	if rune == rune_for(id):
+		return false
+	if rune.is_empty():
+		runes.erase(id)
+	elif valid_rune(id,rune,class_id,ranks):
+		runes[id] = rune
+	else:
+		return false
+	changed.emit()
+	return true
 
 # ---------------------------------------------------------------- 技能栏
 ## 把技能 id 放到技能栏第 index 格(id = "" 是清空这一格)。
@@ -259,9 +288,12 @@ func set_slot(index: int, id: String) -> bool:
 	return true
 
 # ---------------------------------------------------------------- 存档
-## 存档里的那一段(SaveDB 的格式): 一共拿到过多少 SP、每个技能的等级、技能栏、重置过几次、锁了指令的技能
+## 旧技能书没有 runes。只为已选符文保存独立副本，训练中的修改不会改写入场记录。
 func to_save() -> Dictionary:
-	return {"sp": sp_total, "ranks": ranks.duplicate(), "hotbar": Array(hotbar), "resets": resets, "locked": Array(locked.keys())}
+	var data := {"sp": sp_total, "ranks": ranks.duplicate(), "hotbar": Array(hotbar), "resets": resets, "locked": Array(locked.keys())}
+	if not runes.is_empty():
+		data.runes = runes.duplicate()
+	return data
 
 ## 把存档里的那一段套上来(SaveDB 已经校验过)。不发 changed / sp_gained: 和开局那一份 SP 一样, 不飘字
 func apply_save(data: Dictionary) -> void:
@@ -277,6 +309,7 @@ func apply_save(data: Dictionary) -> void:
 	locked.clear()
 	for id in data.get("locked", []):
 		locked[str(id)] = true   # SaveDB 已经把不认识的 / 没学 / 没指令的筛掉了
+	runes = data.get("runes",{}).duplicate()
 	_cooldowns.clear()
 	_prune_foreign()
 
@@ -342,22 +375,26 @@ func cooldown_total(id: String) -> float:
 	return float(_cooldowns[id]["total"])
 
 ## cooldown 是实际冷却，charge 是速度修正前的额外读条。逆时砂只换掉上限内的冷却。
-## 面板可以传入即将点亮且绑定技能的试算星盘。实战在扣资源时定下整组数值。
-func timing(def: SkillDef, preview: StarBook = null) -> Dictionary:
+## 传入试算星盘或符文可做预览。@ 沿用已刻符文，空串按未刻计算。实战在扣资源时确定本次冷却。
+func timing(def: SkillDef, preview: StarBook = null, rune_override: String = "@") -> Dictionary:
 	var base := def.cooldown * cooldown_scale
+	var floor_time := def.cooldown * (1.0-CharacterDB.cooldown_cap()/100.0)
+	var rune := rune_for(def.id) if rune_override == "@" else rune_override
+	if rune != "" and RuneDB.supports(def,rune):
+		var percent := int(RuneDB.rule(rune).get("cooldown",100))
+		base = maxf(floor_time,base*percent/100.0)
 	var chart := stars if preview == null else preview
 	if chart == null or base <= 0.0 or chart.form_for(def.id) == "":
 		return {"cooldown":base,"charge":0.0}
 	var rule := chart.legend("hour")
 	if rule.is_empty():
 		return {"cooldown":base,"charge":0.0}
-	var floor_time := def.cooldown * (1.0-CharacterDB.cooldown_cap()/100.0)
 	var saved := minf(base*rule.percent/100.0,maxf(0.0,base-floor_time))
 	var charge := minf(rule.limit_ms/1000.0,saved*rule.ratio/100.0)
 	return {"cooldown":base-saved,"charge":charge}
 
 func cooldown_time(def: SkillDef) -> float:
-	if stars == null or stars.jewels.sockets.is_empty():
+	if not runes.has(def.id) and (stars == null or stars.jewels.sockets.is_empty()):
 		return def.cooldown * cooldown_scale
 	return timing(def).cooldown
 

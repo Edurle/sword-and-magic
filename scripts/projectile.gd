@@ -8,8 +8,8 @@ extends Hazard
 ##   - pierce 不写 = 穿过去(每个目标吃一下, 飞到头才没), false = 第一次命中之后就没
 ##   - 怪物瞄准机关的单发弹道按锁定点算斜率，不转向，目标消失时不能穿过原落点追人。
 ##   - 人物放的飞行物也打得碎可破坏物(BattleSpace._resolve_breakable): 不穿透的打中一个就没了, 和打中人一样
-##   - spread > 0 的三路共用一份目标记录。侧路的纵深偏移按横向距离算，不随左右朝向颠倒。
-##   - returning 的单发在射程或水平边界处沿原线折回，去回各判一次，回到发射点消失。
+##   - spread > 0 的三路每程共用一份目标记录，整发只回一次凝神。侧路的纵深偏移按横向距离算，不随左右朝向颠倒。
+##   - returning 的各路在射程或场地边界处沿各自原线折回，去回各判一次，回到发射点消失。
 ##   - 其余飞满 range(像素), 或者脚底出了场地, 就没了; 放出它的实体被释放 / 挪走了也跟着没(Hazard)
 ##   - 在空中放出来的飞在空中(离地高度 = 起飞时施放者的), 所以能越过矮的怪、够得着高的
 ## 分路画蜂刺，回旋画锯刃，shape 为 arrow / rivet 时使用箭矢或铆钉的静态外形，其他画面是占位的: 一个按技能特效颜色画的光点拖着一条尾迹。判定段写了自己的画面(AttackDef.visual, 任务 66)就换上它: 摆在判定框的中心、跟着它飞,
@@ -24,6 +24,7 @@ var _origin := Vector2.ZERO
 var _turn := 0.0
 var _back := false
 var _volley: Dictionary = {}
+var _return_volley: Dictionary = {}
 
 ## 每前进一个水平像素，脚点沿纵深移动多少。分路时中心先登记，后两路和它共用命中记录。
 static func slopes(shot: AttackDef) -> Array[float]:
@@ -57,8 +58,9 @@ static func launch(world: Node, arena: Arena, caster: Entity, def: AttackDef, pl
 			center = p
 		else:
 			p._volley = center._volley
+			p._return_volley = center._return_volley
 		if def.returning:
-			p._turn = flight_range(arena, p._origin, caster.facing, def.range)
+			p._turn = flight_range(arena, p._origin, caster.facing, def.range, p._slope)
 		p._enter(world, arena, caster, def)
 	return center
 
@@ -67,7 +69,8 @@ func _descend(step: float) -> void:
 	height = maxf(0, height - def.descent * step)
 	if _visual != null:
 		_visual.position.y = _draw_y()
-		_visual.rotation = atan(_slope + (def.descent if height > 0 else 0.0)) * facing
+		var slope := -_slope if _back else _slope
+		_visual.rotation = atan(slope + (def.descent if height > 0 else 0.0)) * facing
 
 func _ready() -> void:
 	_box = Hitbox.new(caster, def, self)
@@ -115,18 +118,25 @@ func _fly_back() -> void:
 		facing = -facing
 		if _visual != null:
 			_visual.set_facing(facing)
+			if def.descent > 0.0:
+				_descend(0.0)
 		# 回程是新的判定段，重置命中、暴击、贯穿人数和音效记录。
 		var paid := _box.aim_paid
 		var action := _box.action
 		_box = Hitbox.new(caster, def, self)
+		if def.spread > 0.0:
+			_box.victims = _return_volley
 		_box.action = action
 		_box.aim_paid = paid  # 回程能再伤害，但整次施放只回一次凝神。
 		hitboxes[0] = _box
 	var offset := travelled - 2.0 * _turn if _back else travelled
-	global_position = _origin + Vector2(facing * offset, 0.0)
+	global_position = _origin + Vector2(facing * offset, absf(offset) * _slope)
 
 ## 打中了人: 不穿透的到此为止(把自己的判定撤掉, BattleSpace 结算完这一下就不再拿它打别人)
 func _on_hit_landed(_attacker: Entity, _target: Entity, hitbox: Hitbox, _damage: int) -> void:
+	# 三路到边缘的时间不同。用同一次发射共用的记录辨认同伴，不让其他施放或下一段借用凝神。
+	if def.spread > 0.0 and hitbox.aim_paid and (is_same(hitbox.victims, _volley) or is_same(hitbox.victims, _return_volley)):
+		_box.aim_paid = true
 	_consume(hitbox)
 
 ## 打中了可破坏物(见 BattleSpace._resolve_breakable): 不穿透的也到此为止
@@ -154,7 +164,7 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.23) * def.fx_size)
 		draw_circle(Vector2.ZERO, 29.0, Color("2a1329", 0.42), true, -1.0, true)
 		draw_circle(Vector2.ZERO, 18.0, Color(c, 0.7), true, -1.0, true)
-		draw_set_transform(Vector2(0, _draw_y()), atan(_slope) * facing, Vector2(facing, 1) * def.fx_size)
+		draw_set_transform(Vector2(0, _draw_y()), atan(-_slope if _back else _slope) * facing, Vector2(facing, 1) * def.fx_size)
 		if def.returning:
 			_draw_saw(c)
 		else:

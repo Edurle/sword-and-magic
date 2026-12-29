@@ -63,12 +63,21 @@ static func preview(p: Player, def: SkillDef, form: String, values: Dictionary, 
 
 ## 对照两种词缀时只取改型后的倍率和段数。预览使用独立动作，既不消耗资源也不绑定技能。
 static func estimate(p: Player, def: SkillDef, form: String, values: Dictionary, projected: StarBook = null) -> PackedStringArray:
+	var plan := project(p,def,form,values,projected)
+	return PackedStringArray([plan.base,hits(plan.motion)])
+
+## 符文试配与星盘共用施放次序。使用常态技能，不模拟已经消耗的特殊资源或地牢内的临时蓄势。
+static func project(p: Player, def: SkillDef, form: String, values: Dictionary, projected: StarBook = null, rune_override := "@") -> Dictionary:
 	var motion := SkillDB.attack(def,maxi(1,p.skills.rank(def.id)),p.skill_damage_scale(def.id),p._speed_of(def),p.sigil_mix(),p.is_bloodthirsty())
 	p.arts.apply(motion,p.is_bloodthirsty())
-	BuildMotion.apply(motion,p.arts.variant(def.id),{})
-	var before := hits(motion)
-	StarMotion.apply(motion,form,values)
+	p.arts.preview(motion)
 	var chart := p.stars if projected == null else projected
+	var before := hits(motion)
+	StarMotion.drift(motion,chart.rule("drift"))
+	StarMotion.apply(motion,form,values)
+	var rune := p.skills.rune_for(def.id) if rune_override == "@" else rune_override
+	if not rune.is_empty():
+		RuneMotion.apply(motion,RuneDB.rule(rune))
 	match chart.jewels.job:
 		"warrioress": AxeRelics.preview(p,def,motion,form,chart)
 		"archer": BowRelics.preview(p,def,motion,form,chart)
@@ -76,7 +85,7 @@ static func estimate(p: Player, def: SkillDef, form: String, values: Dictionary,
 		"sorceress": SigilRelics.cast(p,def,motion,SigilRelics.draw_count(p,def),false,chart)
 	if form != "" and not StarMotion.rules().is_empty():
 		GemImpact.apply(motion,chart.bond())
-	return PackedStringArray([before,hits(motion)])
+	return {"base":before,"motion":motion}
 
 ## 形态页、技能提示和传奇页均使用相同的实际倍率和速度修正。
 static func legend(p: Player, def: SkillDef, chart: StarBook) -> String:

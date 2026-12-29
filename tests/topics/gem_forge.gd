@@ -114,14 +114,14 @@ func _test_gem_facet_save() -> void:
 	var fixed := _clean_save(raw)
 	var restored := _case()
 	restored.apply_save(fixed.player.get("stars",{}).get("jewels",{}))
-	_check(fixed.version == 11 and SaveDB.errors.is_empty() and restored.to_save() == c.to_save(),"FACETS: v11 preserves progression, sockets, money, active pair, candidate and credits")
+	_check(fixed.version == SaveDB.VERSION and SaveDB.errors.is_empty() and restored.to_save() == c.to_save(),"FACETS: active save preserves progression, sockets, money, active pair, candidate and credits")
 	var offer := restored.candidate("ruby")
 	_check(offer.size() == 2 and offer[0].tier is int and restored.facets.ruby.credits is int and restored.credits("ruby") == 1,"FACETS: JSON numbers restored to integers")
 	_check(not restored.can_roll("ruby") and restored.resolve("ruby",true) and restored.lines("ruby") == offer and restored.dust == 5,"FACETS: after loading, take the saved roll without another bill")
 	raw.version = 10
 	fixed = _clean_save(raw)
 	restored.apply_save(fixed.player.get("stars",{}).get("jewels",{}))
-	_check(fixed.version == 11 and SaveDB.errors.is_empty() and restored.to_save() == {"progress":{"ruby":6},"sockets":{"pulse":"ruby"},"dust":5},"FACETS: v10 cannot inherit fabricated lines, pending offers or credits")
+	_check(fixed.version == SaveDB.VERSION and SaveDB.errors.is_empty() and restored.to_save() == {"progress":{"ruby":6},"sockets":{"pulse":"ruby"},"dust":5},"FACETS: v10 cannot inherit fabricated lines, pending offers or credits")
 	_check(restored.roll("ruby") and restored.dust == 5 and GemTraits.valid(restored.lines("ruby")),"FACETS: legacy jewels appraise once at no cost")
 
 func _test_gem_facet_repair() -> void:

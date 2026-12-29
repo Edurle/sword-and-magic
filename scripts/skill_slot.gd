@@ -87,6 +87,11 @@ var charge_left := 0.0:
 		if value != charge_left:
 			charge_left = value
 			queue_redraw()
+var rune := "":
+	set(value):
+		if rune != value:
+			rune = value
+			queue_redraw()
 var attuned := false:
 	set(value):
 		if attuned != value:
@@ -223,6 +228,9 @@ func _draw() -> void:
 		draw_colored_polygon(gem, Color("ffcd73"))
 		BattleTrim.line(self, gem, Color("473024"), 1.5)
 		draw_circle(at, 2.2, Color("18635b"))
+
+	if skill != null and not rune.is_empty():
+		RuneGlyph.paint(self,rune,Vector2(8, size.y-9) if combat_slot else Vector2(14,4),0.23)
 
 func _draw_skill() -> void:
 	if combat_slot:

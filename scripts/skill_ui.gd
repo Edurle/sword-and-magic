@@ -1,5 +1,6 @@
 extends CanvasLayer
 ## 标出已生效的装备效果及魔法石剩余充能时间。
+## 技能符文沿用技能书与训练快照，城镇和练习场可调整，战斗中看技能提示。
 ## 技能的界面: 底部的技能栏、增益图标、技能树窗口(K)、提示框、重置确认框。
 ## 数据在玩家的 SkillBook 里; 这里只显示它、调用它的方法。人物能力由 Player 自己按被动技能 / 增益刷新。
 ## 金边绿心菱形标记生效中的装备战技，提示列出来源。单枚纹章预览和实际扣除共用方向。
@@ -90,6 +91,8 @@ var _reset: Button
 ## 在原技能窗口进入星盘，和技能洗点的确认层共用屏幕，改点不消耗 SP / TP / QP。
 var game: Game
 var _sky: Button
+var _rune_button: Button
+var _runes: RunePanel
 var _atlas: ConstellationUI
 var _confirm_title: Label
 var _confirm_hint: Label
@@ -119,6 +122,8 @@ func _ready() -> void:
 	if _sky != null:
 		_atlas = ConstellationUI.new()
 		_confirm_layer.add_child(_atlas)
+		_runes = RunePanel.new()
+		_confirm_layer.add_child(_runes)
 	if player != null:
 		_bind()
 
@@ -446,6 +451,9 @@ func _refresh() -> void:
 	# 转职 / 觉醒了(技能书记的职业和树建的时候不一样): 树重建, 画新职业看得到的技能
 	if _sky != null:
 		_sky.visible = not ConstellationDB.skills(player.class_id).is_empty()
+		_rune_button.visible = _sky.visible
+		_rune_button.text = I18n.t("Runes")
+		_runes.sync()
 		_sky.text = I18n.f("Stars  %d",[player.stars.left(player.level)])
 	if not Game.dev_mode:
 		_hotbar.queue_redraw()
@@ -488,6 +496,7 @@ func _refresh() -> void:
 	var dragging := _drag != null and (_drag.skill != null and (_bar_views.has(_drag) or _draggable(_drag)))
 	for view in _tree.all_slots() + _bar_views:
 		view.attuned = view.skill != null and player.arts.linked(view.skill.id)
+		view.rune = book.rune_for(view.skill.id) if view.skill != null else ""
 		view.held = dragging and view == _drag
 	_ghost.visible = dragging
 	if dragging:
@@ -755,6 +764,12 @@ func _show_tooltip(view: SkillSlot) -> void:
 	var drift := player.stars.rule("drift")
 	if not drift.is_empty() and def.id in drift.skills:
 		effects.append(I18n.f("Moving circle  ·  Follows you at %d%% power",[int(drift.percent)]))
+	var rune := book.rune_for(def.id)
+	if not rune.is_empty():
+		var lines := RuneText.lines(rune)
+		if player.stars.form_for(def.id).is_empty():
+			lines.append(RuneText.sample(player,def,rune).power)
+		_row(I18n.t("Rune")+" · "+RuneDB.title(rune),"\n".join(lines),RuneDB.tone(rune))
 	var star_form := player.stars.form_for(def.id)
 	if star_form != "":
 		var line := I18n.t(ConstellationDB.stars[star_form].name)+"  ·  "+StarText.preview(player,def,star_form,player.stars.mods(player.stat_bonuses))
@@ -867,6 +882,14 @@ func _build_hotbar() -> void:
 
 ## 技能树窗口: 屏幕左侧中部, 左上角说明面板的下面、底部那一排的上面(右对齐到底边, 往上长)。
 ## 位置能拖(标题那一行是把子), 记在设置文件里, 见 UiWindow
+func _open_runes() -> void:
+	if game == null or game.place is Dungeon:
+		_flash_status(I18n.t("Adjust runes in town or practice."))
+		return
+	hide_tooltip()
+	_drag = null
+	_runes.open(game)
+
 func _open_atlas() -> void:
 	if game == null or game.place is Dungeon:
 		_flash_status(I18n.t("Change stars in town or in the training hall."))
@@ -903,6 +926,12 @@ func _build_window() -> void:
 	spring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(spring)
 	if not Game.dev_mode:
+		_rune_button = UiKit.button("")
+		WardrobeTrim.button(_rune_button)
+		_rune_button.add_theme_font_size_override("font_size",13)
+		_rune_button.add_theme_color_override("font_color",UiKit.KEY)
+		_rune_button.pressed.connect(_open_runes)
+		head.add_child(_rune_button)
 		_sky = UiKit.button("")
 		_sky.add_theme_font_size_override("font_size",13)
 		WardrobeTrim.button(_sky)

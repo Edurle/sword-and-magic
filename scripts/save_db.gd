@@ -5,14 +5,15 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 11, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 12, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
 ##                          "ranks": {技能 id: 等级},
 ##                          "hotbar": [技能栏每一格的技能 id, "" = 空着],
 ##                          "resets": 重置过几次技能,                            # 版本 3 加的: 下一次重置的花费按它算
-##                          "locked": [锁了指令的技能的 id]},                     # 版本 5 加的
+##                          "locked": [锁了指令的技能的 id],                      # 版本 5 加的
+##                          "runes"?: {技能 id: 符文 id}},                       # 版本 12 加的
 ##               "stars"?: {"lit": [节点 id], "bindings": {形态: 技能 id},   # 版本 9 独立星盘，等级决定点数
 ##                          "jewels"?: {"progress":收集进度, "dust":星尘, "sockets":镶孔, "facets"?:普通珠宝的词缀与重铸状态}},
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
@@ -53,7 +54,8 @@ extends RefCounted
 ##   8 -> 9  增加可选星盘，旧角色保留原有养成和战绩，全部星点待分配。
 ##   9 -> 10  stars.jewels 保存收集进度、镶孔和星尘。旧档保留原星路和技能绑定，未获赠珠宝。
 ##   10 -> 11  stars.jewels.facets 保存普通珠宝的生效词缀、重铸候选和抵扣次数。旧珠宝可免费鉴定，读档不生成词缀。
-const VERSION := 11
+##   11 -> 12  skills.runes 只保存已学技能的符文选择，旧存档的全部技能保持原样。
+const VERSION := 12
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -188,6 +190,9 @@ static func sanitize(data: Dictionary) -> Dictionary:
 		"quests": _quests(_block(player, "quests", "人物的任务日志")),
 		"traits": _traits(_block(player, "traits", "人物的特性")),
 	}
+	var runes := _runes(_block(skills,"runes","技能符文"),ranks,out.player["class"])
+	if not runes.is_empty():
+		out.player.skills["runes"] = runes
 	var stars := StarBook.sanitize(player.get("stars",{}),level,out.player["class"],errors)
 	if not stars.is_empty():
 		out.player["stars"] = stars
@@ -211,6 +216,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version < 12 and data.get("player") is Dictionary and data.player.get("skills") is Dictionary:
+		data.player.skills.erase("runes")
 	if from_version == 10 and data.get("player") is Dictionary and data.player.get("stars") is Dictionary:
 		if data.player.stars.get("jewels") is Dictionary:
 			data.player.stars.jewels.erase("facets")
@@ -243,6 +250,17 @@ static func _class(player: Dictionary) -> String:
 		return str(player["class"])
 	_fail("存档里人物的职业 '%s' 不认识了, 按第一个基础职业 '%s' 算" % [str(player["class"]), JobDB.default_class()])
 	return JobDB.default_class()
+
+## 只保留仍符合职业与技能形态的符文。个别选择无效时不影响等级、快捷键和其余符文。
+static func _runes(raw: Dictionary, ranks: Dictionary, job: String) -> Dictionary:
+	var valid := {}
+	for id: Variant in raw:
+		var rune: Variant = raw[id]
+		if id is String and rune is String and SkillBook.valid_rune(id,rune,job,ranks):
+			valid[id] = rune
+		else:
+			_fail("技能 '%s' 的符文无效，已卸下" % str(id))
+	return valid
 
 ## 锁了指令的技能(SkillBook.to_save 的 locked): 只收学了(等级 > 0)又配了指令的, 别的丢掉
 static func _locked(v, ranks: Dictionary) -> Array:

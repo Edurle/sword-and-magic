@@ -1,0 +1,9 @@
+{
+	"bloom": {"name":"Wide reach","color":"6cdac5","power":84,"size":135},
+	"fan": {"name":"Fan shot","color":"82d7ff","power":80,"slope":0.26},
+	"twin": {"name":"Afterstrike","color":"c2a0fc","power":58},
+	"tempo": {"name":"Rapid pulse","color":"adabff","power":82,"interval":65},
+	"pursuit": {"name":"Sky hunter","color":"a9df87","power":85,"aerial":65},
+	"surge": {"name":"Overcharge","color":"ff9168","power":118,"mana":135},
+	"haste": {"name":"Quickening","color":"f3cb71","power":84,"cooldown":75}
+}

@@ -209,6 +209,11 @@ func can_link(move: AttackDef, target: String, player: Player) -> bool:
 		return false
 	return (_moves.has(move.skill) and _moves.has(target)) or (finisher.get("skill") == target and charge_window(player) > 0.0)
 
+## 星盘和符文查看常态技能的装备改写，不消费临时蓄势，不创建战斗触发记录。
+func preview(move: AttackDef) -> void:
+	BuildMotion.apply(move,variant(move.skill),{})
+	BuildMotion.modify(move,_mods)
+
 func prepare(move: AttackDef, player: Player) -> void:
 	if move.skill.is_empty() or move.branch or (trophies.equipped.is_empty() and _mods.is_empty() and finisher.is_empty() and not _moves.has(move.skill)):
 		return

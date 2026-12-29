@@ -1367,9 +1367,9 @@ func _test_affix_rules() -> void:
 	old["version"] = 5
 	SaveDB.errors = PackedStringArray()
 	var upgraded: Dictionary = SaveDB.sanitize(old)
-	_check(SaveDB.VERSION == 11 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
+	_check(SaveDB.VERSION == 12 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
 		and int(clean["version"]) == SaveDB.VERSION and int(upgraded["version"]) == SaveDB.VERSION and upgraded["player"]["inventory"]["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1},
-		"AFFIX SAVE: the save is version 11 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
+		"AFFIX SAVE: the save is version 12 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 84)
 	var capture_broken: String = _capture_compiles()

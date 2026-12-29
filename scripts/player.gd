@@ -946,6 +946,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		var form := stars.form_for(def.id)
 		if form != "":
 			StarMotion.apply(motion,form,stars.mods(stat_bonuses))
+		# 符文改写已成形的技能。职业传奇可再分箭，双珠共鸣最后取实际末段。
+		var rune := skills.rune_for(def.id)
+		if not rune.is_empty():
+			RuneMotion.apply(motion,RuneDB.rule(rune))
 		match stars.jewels.job:
 			"warrioress":
 				forsaken = AxeRelics.cast(self,def,motion)
@@ -1684,22 +1688,25 @@ func _tick_sigils(delta: float) -> void:
 
 ## 这个技能现在要多少 MP: 技能自己写的消耗(按人物的技能等级), 身上每有一枚魔法纹章再多 cost_per%(见 JobDB.Sigils.mp_cost)。
 ## 强力法术(它把纹章全消耗掉)和没有魔法纹章规则的职业就是技能自己写的
-func mana_price(def: SkillDef) -> int:
+## 增幅在装备、职业减耗之后向上取整，血契再将这个价格换成生命。预览可指定候选。
+func mana_price(def: SkillDef, rune_override := "@") -> int:
 	var base := float(int(def.mp.at(maxi(1,skills.rank(def.id)))))
 	var rules := sigil_rules()
 	var cost := int(base) if def.bursts_sigils or rules == null else rules.mp_cost(base, _sigils.size())
-	return SigilRelics.price(self,def,maxi(0, cost - arts.value(def.id, "mana")))
+	var amount := SigilRelics.price(self,def,maxi(0, cost - arts.value(def.id, "mana")))
+	var rune := skills.rune_for(def.id) if rune_override == "@" else rune_override
+	return ceili(amount*float(RuneDB.rule(rune).get("mana",100))/100.0) if not rune.is_empty() else amount
 
 
 ## 血契用的是装备减耗、纹章加费后的价格。职业资源仍另付，指令只返还实际支出的 MP。
 func _paid_in_blood(id: String) -> bool:
 	return not stars.rule("blood").is_empty() and not stars.form_for(id).is_empty()
 
-func mp_cost(def: SkillDef) -> int:
-	return 0 if _paid_in_blood(def.id) else mana_price(def)
+func mp_cost(def: SkillDef, rune_override := "@") -> int:
+	return 0 if _paid_in_blood(def.id) else mana_price(def,rune_override)
 
-func hp_cost(def: SkillDef) -> int:
-	return ceili(mana_price(def)*stars.rule("blood").percent/100.0) if _paid_in_blood(def.id) else 0
+func hp_cost(def: SkillDef, rune_override := "@") -> int:
+	return ceili(mana_price(def,rune_override)*stars.rule("blood").percent/100.0) if _paid_in_blood(def.id) else 0
 
 func can_pay(def: SkillDef) -> bool:
 	return hp > hp_cost(def) and mp >= float(mp_cost(def))
