@@ -86,6 +86,69 @@
 		"legendary": [ { "id": "element_shard", "count": [15, 25], "per_level": 1 }, { "id": "soul_essence", "count": [2, 4] } ]
 	},
 	"affix": {
+		"variable": {
+			"lines": {
+				"common": [80,20],
+				"uncommon": [30,70],
+				"rare": [0,65,35],
+				"unique": [0,0,75,25],
+				"legendary": [0,0,0,80,20]
+			},
+			"prefixes": {
+				"hp": "Stout",
+				"mp": "Wellbound",
+				"str": "Mighty",
+				"int": "Sagebound",
+				"el_fire": "Cinderlit",
+				"field_size": "Widewake",
+				"shot_range": "Longshot",
+				"basic": "Heavyhanded",
+				"skill": "Runewrought",
+				"crit_dmg": "Razor-edged",
+				"res_dark": "Duskwoven",
+				"res_ice": "Rimebound",
+				"res_fire": "Ashguard",
+				"res_light": "Sunward",
+				"ailment_resist": "Steadfast"
+			},
+			"suffixes": {
+				"crit": "of Talons",
+				"mcrit": "of Omens",
+				"hit": "of the Lynx",
+				"evasion": "of Mist",
+				"move_speed": "of the Wind",
+				"attack_speed": "of Haste",
+				"cast_speed": "of Whispers",
+				"air_mp": "of Updrafts",
+				"link_mp": "of Rhythm",
+				"stone_time": "of Embers",
+				"rush_distance": "of Strides",
+				"cdr": "of Hours",
+				"cd_recovery": "of Tides",
+				"dmg_reduce": "of Shelter"
+			},
+			"pool": [
+				{"id": "steel_edge", "stat": "basic", "min": 3, "max": 9, "weight": 9, "slots": ["weapon", "ring", "bracelet"]},
+				{"id": "spellweave", "stat": "skill", "min": 2, "max": 5, "weight": 7, "slots": ["weapon", "support", "title"]},
+				{"id": "rend", "stat": "crit_dmg", "min": 3, "max": 9, "weight": 7, "slots": ["weapon", "ring", "necklace", "earring"]},
+				{"id": "mage_eye", "stat": "mcrit", "min": 1, "max": 4, "weight": 8},
+				{"id": "quickword", "stat": "cast_speed", "min": 3, "max": 8, "weight": 7, "slots": ["weapon", "necklace", "bracelet", "support"]},
+				{"id": "tempo", "stat": "cd_recovery", "min": 3, "max": 8, "weight": 7, "slots": ["shoes", "belt", "bracelet", "title"]},
+				{"id": "glint", "stat": "cdr", "min": 1, "max": 4, "weight": 6, "slots": ["shoulder", "ring", "necklace", "magic_stone"]},
+				{"id": "veil", "stat": "ailment_resist", "min": 4, "max": 12, "weight": 8, "slots": ["top", "bottom", "belt", "shoulder", "bracelet"]},
+				{"id": "ember_guard", "stat": "res_fire", "min": 5, "max": 14, "weight": 6, "slots": ["top", "bottom", "shoulder", "bracelet", "belt"]},
+				{"id": "light_guard", "stat": "res_light", "min": 5, "max": 14, "weight": 6, "slots": ["shoes", "belt", "ring", "necklace", "support"]},
+				{"id": "gloom_guard", "stat": "res_dark", "min": 5, "max": 14, "weight": 6, "slots": ["shoes", "title", "ring", "earring", "magic_stone"]},
+				{"id": "steadiness", "stat": "dmg_reduce", "min": 1, "max": 3, "weight": 5, "slots": ["top", "bottom", "shoulder"]},
+				{"id": "windsteel", "stat": "attack_speed", "min": 4, "max": 10, "weight": 10, "slots": ["weapon", "ring", "bracelet"], "rarities": ["common", "uncommon"]},
+				{"id": "sword_dance", "stat": "attack_speed", "min": 2, "max": 5, "weight": 8, "slots": ["weapon", "ring", "bracelet"], "rarities": ["rare", "unique"]},
+				{"id": "blade_arc", "stat": "field_size", "min": 5, "max": 14, "weight": 9, "slots": ["weapon", "shoulder", "belt", "top", "magic_stone"], "rarities": ["common", "uncommon", "rare"]},
+				{"id": "sightline", "stat": "shot_range", "min": 8, "max": 18, "weight": 8, "slots": ["weapon", "earring", "top", "support"], "rarities": ["common", "uncommon", "rare"]},
+				{"id": "skyward", "stat": "air_mp", "min": 2, "max": 6, "weight": 8, "slots": ["earring", "shoes", "bracelet"], "rarities": ["common", "uncommon", "rare"]},
+				{"id": "breathing", "stat": "link_mp", "min": 3, "max": 8, "weight": 9, "slots": ["support", "belt", "bottom", "title"], "rarities": ["common", "uncommon", "rare"]},
+				{"id": "stride", "stat": "rush_distance", "min": 7, "max": 15, "weight": 9, "slots": ["shoes", "bottom", "shoulder"], "rarities": ["common", "uncommon", "rare"]}
+			]
+		},
 		"count": { "rare": 1, "unique": 2, "epic": 3, "legendary": 4 },
 		"pool": [
 			{ "id": "vigor", "stat": "hp", "min": 10, "max": 30, "per_level": 4, "weight": 10 },

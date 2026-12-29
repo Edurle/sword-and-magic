@@ -303,7 +303,7 @@ static func _grant(rewards: Dictionary, player: Player) -> void:
 		player.gain_qp(int(rewards["qp"]))
 	for e: Dictionary in rewards.get("items", []):
 		var def := ItemDB.item(str(e["id"]))
-		player.inventory.add(def, int(e["count"]))
+		player.inventory.add(def, int(e["count"]), true)
 
 ## 过了等级、还没完成的主线, 按等级、配置里的顺序(没接着的也在里面)
 func past_quests(player: Player) -> Array[QuestDef]:

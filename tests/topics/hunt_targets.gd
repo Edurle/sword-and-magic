@@ -366,7 +366,7 @@ func _test_single_drops() -> void:
 	for drop in _ground(_room(main).world):
 		if drop.stack.def.id == "gatebreaker":
 			loot.append(drop.stack)
-	_check(loot.size() == 1 and loot[0].affixes.size() == 2, "SINGLE: normal monster drops one real class item, disabled table drops nothing")
+	_check(loot.size() == 1 and loot[0].affixes.size() in [3, 4], "SINGLE: normal monster drops one real class item, disabled table drops nothing")
 	await _drop(main)
 
 func _wear_single(p: Player, id: String, lines: Array = []) -> void:

@@ -232,15 +232,15 @@ func transfer(src: Ref, dst: Ref, amount := -1) -> bool:
 	return true
 
 ## 往物品栏里放 count 个(按类型进对应的那一页): 先并进已有的堆, 再用空格。返回放不下的个数。
-## 放进去的是新的(没强化、满耐久); 地上那一格要原样进物品栏的走 add_stack
-func add(def: ItemDef, count := 1) -> int:
-	var left := _add_quiet(def, count)
+## roll_gear 用于购买、任务奖品。初始装备保留原值。地上那一格要原样进物品栏的走 add_stack。
+func add(def: ItemDef, count := 1, roll_gear := false) -> int:
+	var left := _add_quiet(def, count, roll_gear)
 	if left != count:
 		changed.emit()
 	return left
 
 ## add 里不发信号的那一半
-func _add_quiet(def: ItemDef, count: int) -> int:
+func _add_quiet(def: ItemDef, count: int, roll_gear := false) -> int:
 	var left := count
 	var tab := ItemDB.tab_of(def)
 	while left > 0:
@@ -250,7 +250,7 @@ func _add_quiet(def: ItemDef, count: int) -> int:
 		var stack := stack_at(ref)
 		if stack == null:
 			var n := mini(left, def.max_stack)
-			_put(ref, ItemStack.new(def, n))
+			_put(ref, GearDB.generate(def) if roll_gear and GearDB.variable(def) else ItemStack.new(def, n))
 			left -= n
 		else:
 			var n := mini(left, def.max_stack - stack.count)
@@ -540,7 +540,7 @@ func buy(shop_id: String, index: int, count := 1) -> Trade:
 		return Trade.NO_GOLD
 	if room_for(def) < count:
 		return Trade.NO_ROOM
-	_add_quiet(def, count)
+	_add_quiet(def, count, true)
 	spend_gold(total)
 	changed.emit()
 	return Trade.OK
@@ -647,7 +647,7 @@ static func _totals_for(gear: Dictionary) -> Dictionary:
 	for s: ItemStack in gear.values():
 		if s.is_broken():
 			continue
-		_add_stats(totals, s.def.stats)
+		_add_stats(totals, s.base_stats())
 		_add_stats(totals, s.enhance_stats())
 		_add_stats(totals, s.amplify_stats())   # 红字(任务 84): 增幅的装备多出来的那一样四维
 		_add_stats(totals, s.affix_stats())   # 随机词条(任务 85)
@@ -969,21 +969,30 @@ func _pay(cost: Dictionary) -> void:
 
 # ---------------------------------------------------------------- 随机词条的变换(任务 85)
 ## 变换 ref 那一格装备的随机词条(DNF 的"变换封印属性"): 没锁的行各换一条新的、锁着的不动(规则见 GearDB.reroll_affixes), 花费(金币 + 材料)照扣。
-## 不是装备 / 没有词条 / 全锁着 / 一条也换不动(CANNOT)、钱不够(NO_GOLD)、材料不够(NO_MATERIAL)什么都不改。rng 不传就用全局的随机数。
+## 不是装备 / 不能开词条 / 全锁着 / 一条也换不动(CANNOT)、钱不够(NO_GOLD)、材料不够(NO_MATERIAL)什么都不改。rng 不传就用全局的随机数。
 ## 返回 {"result": Forge, "changed": 换了几条}
 func reroll_affixes(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
 	var s := stack_at(ref)
-	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or s.affixes.is_empty() or s.locked_affixes() >= s.affixes.size():
+	var first := GearDB.can_roll_blank(s)
+	if not first and (s == null or s.def.type != ItemDef.Type.EQUIPMENT or s.locked_affixes() >= s.affixes.size()):
 		return {"result": Forge.CANNOT, "changed": 0}
 	var cost := GearDB.affix_reroll_cost(s.def)
 	if gold < int(cost["gold"]):
 		return {"result": Forge.NO_GOLD, "changed": 0}
 	if not _has_materials(cost["materials"]):
 		return {"result": Forge.NO_MATERIAL, "changed": 0}
-	var rolled: Dictionary = GearDB.reroll_affixes(s, rng)
+	# 首次开词条只替换底材品质与词条，保留 uid、强化、耐久、红字和刻印。
+	var rolled: Dictionary
+	if first:
+		var fresh := GearDB.generate(s.def, rng)
+		rolled = {"lines": fresh.affixes, "changed": fresh.affixes.size(), "quality": fresh.quality}
+	else:
+		rolled = GearDB.reroll_affixes(s, rng)
 	if int(rolled["changed"]) <= 0:
 		return {"result": Forge.CANNOT, "changed": 0}   # 池子里没有它能用的词条了: 一条也换不动, 不收钱
 	_pay(cost)
+	if first:
+		s.quality = rolled.quality
 	s.affixes.clear()
 	(s.affixes as Array).assign(rolled["lines"])
 	changed.emit()

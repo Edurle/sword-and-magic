@@ -93,6 +93,11 @@ func _json_text_values() -> PackedStringArray:
 		var v = stack.pop_back()
 		if v is Dictionary:
 			for k in v:
+				if k in ["prefixes", "suffixes"] and v[k] is Dictionary:
+					for modifier in v[k].values():
+						if modifier is String:
+							values.append(modifier)
+					continue
 				if v[k] is String and (k == "name" or k == "desc" or k == "attuned_desc" or k == "blurb" or k == "hint" or k == "label" or k == "category"):
 					values.append(v[k])
 				else:

@@ -58,7 +58,7 @@ func _test_job_rune_save() -> void:
 	raw.player["class"] = b.class_id
 	raw.player.skills = b.to_save()
 	var clean := _clean_save(raw)
-	_check(clean.version == 14 and clean.player.skills.get("runes") == b.runes and b.runes.size() == 4,"CLASS RUNES: a v12 skill book round-trips common and class choices")
+	_check(clean.version == 15 and clean.player.skills.get("runes") == b.runes and b.runes.size() == 4,"CLASS RUNES: a v12 skill book round-trips common and class choices")
 	raw.player.skills.runes.thunder_strike = "shortdraw"
 	raw.player.skills.runes.sigil_burst = "spectrum"
 	clean = _clean_save(raw)

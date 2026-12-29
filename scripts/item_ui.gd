@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## 普通模式使用双列装备页。原画随职业切换，背包显示当前分类空位，悬停比较整套装备的数值加成。
 ## 装备说明列出单件的变招与触发条件，套装效果单列。首领专属装备另标出产地。
+## 散件按实例显示底材品质、实际属性与词条的上下限，金字标出满值。模板和旧件不虚构品质。
 ## 联动预览只与身上其他部位配对，背包、地图与铁匠铺候选统一按换上后计算。
 ## 开发模式保留旧布局；购买、穿脱、强化、拖放与快捷栏均使用同一份 Inventory。
 ## 物品栏的界面: 物品栏窗口(左边纸娃娃, 右边物品栏)、底部的快捷栏、提示框、拿在手里跟着鼠标走的物品、
@@ -630,29 +631,40 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	var tint := ItemDB.rarity_color(def.rarity) if def != null else Color(0.62, 0.66, 0.76)
 	if Game.dev_mode:
 		_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
+	var quality := stack.quality if stack != null else 0
 	if def == null:
 		_tt_name.text = I18n.t(ItemDB.slot_name(slot))
 		_tt_kind.text = I18n.t("Nothing equipped")
 	else:
 		# 强化过的名字前面带着等级(和 DNF 一样: +3 Iron Sword)
-		_tt_name.text = (stack.prefix() if stack != null else "") + I18n.t(def.display_name)
+		_tt_name.text = I18n.t(def.display_name)
+		if stack != null:
+			var title := stack.prefix() + GearDB.rolled_name(stack)
+			if UiKit.font().get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x > 370.0:
+				title = stack.prefix() + I18n.t(def.display_name)
+			_tt_name.text = title
 		_tt_kind.text = "%s · %s" % [I18n.t(ItemDB.rarity_name(def.rarity)), _kind_of(def)]
+		if quality > 0:
+			_tt_kind.text += " · " + I18n.f("Base quality %d%%", [quality])
 	_tt_name.add_theme_color_override("font_color", tint)
 	_tt_stats.visible = def != null and (not def.stats.is_empty() or not def.shields.is_empty() or not def.attack_elements.is_empty())
-	if _tt_stats.visible and _tt_def != def:
+	if _tt_stats.visible and (_tt_def != def or _tt_quality != quality):
 		_tt_def = def
-		_fill_stats(def)
+		_tt_quality = quality
+		_fill_stats(def, stack)
 	# 随机词条(任务 85): 这一件带的每条一行, 自己的颜色; 锁着的(变换的时候不换)后面写一声。只有带词条的装备才有这一块
 	for child in _tt_affix.get_children():
 		_tt_affix.remove_child(child)
 		child.queue_free()
 	_tt_affix.visible = stack != null and not stack.affixes.is_empty()
 	if _tt_affix.visible:
+		var font_size := 13 if GearDB.variable(def) else 14
 		for line in stack.affixes:
-			var text := GearDB.affix_line_text(line)
+			var text := GearDB.affix_caption(line, def)
+			var perfect := GearDB.affix_perfect(line, def)
 			if bool(line.get("locked", false)):
 				text += "  ·  " + I18n.t("locked")
-			UiKit.label(text, UiKit.AFFIX, 14, _tt_affix)
+			UiKit.label(text, UiKit.KEY if perfect else UiKit.AFFIX, font_size, _tt_affix)
 	# 强化的加成 / 耐久 / 套装: 装备才有。增幅的装备(打了红字, 任务 84)写 Amplify: 强化的加成 + 红字(这一行是红的, 同 DNF 的红字装备); 刚打了红字还没增幅的只写红字是哪一种
 	var bonus: Dictionary = stack.enhance_stats() if stack != null else {}
 	var red: Dictionary = stack.amplify_stats() if stack != null else {}
@@ -801,6 +813,8 @@ func _compare_gear(stack: ItemStack) -> void:
 	if before != null:
 		_compare_title.text = I18n.f("Change from %s", [before.prefix() + I18n.t(before.def.display_name)])
 	var diff := inventory.equip_delta(stack)
+	# 两把满词条装备互换时差值可能超过十项，每行放两组，避免整个提示框被迫缩小。
+	_compare_rows.columns = 4 if diff.size() > 4 else 2
 	if diff.is_empty():
 		UiKit.label(I18n.t("Unchanged"), WardrobeTrim.MUTED, 13, _compare_rows)
 	for key in diff:
@@ -932,16 +946,25 @@ func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 						use = I18n.t("Right-click to use")
 	return I18n.f("%s  ·  drag out of the window to drop", [use])
 
-func _fill_stats(def: ItemDef) -> void:
+func _fill_stats(def: ItemDef, stack: ItemStack) -> void:
+	var stats := stack.base_stats() if stack != null else def.stats
 	for child in _tt_stats.get_children():
 		_tt_stats.remove_child(child)
 		child.queue_free()
 	for key in ItemDB.STAT_INFO:
-		if not def.stats.has(key):
+		if not stats.has(key):
 			continue
-		var value: float = def.stats[key]
+		var value: float = stats[key]
+		var text := ItemDB.format_stat(key, value)
+		var color := UiKit.GOOD if value >= 0.0 else UiKit.BAD
+		if stack != null and stack.quality > 0:
+			var bounds := ItemStack.base_range(def, key)
+			if bounds.x < bounds.y:
+				text += "  [%s–%s]" % [I18n.num(bounds.x), I18n.num(bounds.y)]
+				if value == bounds.y:
+					color = UiKit.KEY
 		UiKit.label(ItemDB.stat_name(key), UiKit.TEXT, 14, _tt_stats)
-		UiKit.label(ItemDB.format_stat(key, value), UiKit.GOOD if value >= 0.0 else UiKit.BAD, 14, _tt_stats)
+		UiKit.label(text, color, 14, _tt_stats)
 	# 这一件带的护盾(任务 81): 一种一行, 同技能提示框的那一行——它做什么, 接着写怎么来、待多久(穿上就挂 / 冷却 / 挨打才挂)
 	for s: CharacterDB.ShieldSpec in def.shields:
 		UiKit.label(I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), UiKit.TEXT, 14, _tt_stats)
@@ -1235,8 +1258,9 @@ var _tt_req: Label
 var _tt_desc: Label
 var _tt_hint: Label
 var _tt_price: Label
-## 提示框的属性表是按哪个道具填的(换了一个才重填)
+## 同一物品定义的不同品质也要重填；切回未购买的模板时品质为 0。
 var _tt_def: ItemDef = null
+var _tt_quality := 0
 
 func _build_tooltip() -> void:
 	_tooltip = PanelContainer.new()

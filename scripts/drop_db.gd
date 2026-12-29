@@ -13,7 +13,7 @@ extends RefCounted
 ##     id            怪物表(data/monsters.json)里怪物的 drop_table 填的就是它
 ##     gear_chance   可选, 掉一件随机装备的概率; 不写用 gear.chance
 ##     gear_rolls    可选, 掷几次随机装备(默认 1); Boss 可以多掷几次
-##     掷出来的随机装备按稀有度带几条随机词条(gear.json 的 affix, 任务 85; 见 roll_gear); 下面写死了道具的 drops 不带
+##     掷出来的随机装备按稀有度带几条随机词条(gear.json 的 affix, 任务 85; 见 roll_gear); 指定掉落的散件同样生成底材与词条
 ##     drops         固定掉落, 每条各自独立掷一次:
 ##       item         物品的 id(items.json)
 ##       chance       概率, 0 ~ 1
@@ -404,8 +404,7 @@ static func roll_hunt(monster_id: String, class_id: String, rank: int, rng: Rand
 	if rank == Monster.Rank.BOSS:
 		var pool := trophies(monster_id, class_id)
 		if not pool.is_empty():
-			var gear := ItemStack.new(ItemDB.item(pool[_randi_range(rng, 0, pool.size() - 1)]))
-			gear.affixes = GearDB.roll_affixes(gear.def, rng)
+			var gear := GearDB.generate(ItemDB.item(pool[_randi_range(rng, 0, pool.size() - 1)]), rng, true)
 			out.append(gear)
 			var material := trophy_material(monster_id)
 			if not material.is_empty():
@@ -503,12 +502,17 @@ static func roll(table_id: String, level: int, rng: RandomNumberGenerator = null
 		if _randf(rng) < minf(1.0, float(e["chance"]) * bonus):
 			var def := ItemDB.item(str(e["id"]))
 			if def != null:
-				result.append(ItemStack.new(def, _randi_range(rng, int(e["min"]), int(e["max"]))))
+				var count := _randi_range(rng, int(e["min"]), int(e["max"]))
+				if GearDB.variable(def):
+					for i in count:
+						result.append(GearDB.generate(def, rng))
+				else:
+					result.append(ItemStack.new(def, count))
 	return result
 
 ## 掷一件随机装备: 先按权重掷稀有度(DNF 的手感: 普通 / 高级常见, 史诗罕见), 再在这个等级能掉的装备里挑一件。
 ## 池里没有这一档的装备时往下找最近的有货的一档; 一件能掉的装备都没有返回 null。
-## 挑中的这一件按稀有度带几条随机词条(任务 85, 见 GearDB 的 affix): 随机装备与定向装备都带，固定掉落(drops)不带
+## 挑中的这一件按稀有度带几条随机词条(任务 85, 见 GearDB 的 affix): 随机装备与定向装备都带，固定掉落(drops)仅散件生成
 static func roll_gear(level: int, rng: RandomNumberGenerator = null) -> ItemStack:
 	ensure_loaded()
 	var pool := gear_pool(level)
@@ -522,10 +526,7 @@ static func roll_gear(level: int, rng: RandomNumberGenerator = null) -> ItemStac
 				of_rank.append(def)
 		if not of_rank.is_empty():
 			var def: ItemDef = of_rank[_randi_range(rng, 0, of_rank.size() - 1)]
-			var stack := ItemStack.new(def)
-			if GearDB.affix_lines(def) > 0:
-				stack.affixes = GearDB.roll_affixes(def, rng)
-			return stack
+			return GearDB.generate(def, rng, true)
 		rank -= 1
 	return null
 

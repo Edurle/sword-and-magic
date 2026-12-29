@@ -22,8 +22,8 @@ func _test_catalog_info_reaction() -> void:
 func _test_catalog_info_ranges() -> void:
 	var def := ItemDB.item("knight_blade")
 	var lines := CatalogInfo.affixes(def, 3, "random")
-	_check(lines.size() == GearDB.affix_pool_for(def).size() and lines.has(ItemDB.stat_name("hp") + " +30–+50") and lines.has(ItemDB.stat_name("crit") + " +1%–+3%"), "CATALOG: level scaling and percentages in the full weapon pool")
-	_check(CatalogInfo.affixes(def, 3, "fixed").is_empty() and CatalogInfo.affixes(def, 3, "").is_empty() and CatalogInfo.affixes(ItemDB.item("iron_sword"), 3, "random").is_empty(), "CATALOG: fixed, non-drop and low-rarity equipment have no affix rolls")
+	_check(lines.size() == GearDB.affix_pool_for(def).size() and lines.has(I18n.t("Prefix") + "  ·  " + ItemDB.stat_name("hp") + " +30–+50") and lines.has(I18n.t("Suffix") + "  ·  " + ItemDB.stat_name("crit") + " +1%–+3%"), "CATALOG: level scaling and percentages in the full weapon pool")
+	_check(CatalogInfo.affixes(def, 3, "fixed") == lines and CatalogInfo.affixes(def, 3, "") == lines and not CatalogInfo.affixes(ItemDB.item("iron_sword"), 3, "random").is_empty(), "CATALOG: ordinary fixed, purchased and low-rarity equipment now show affix ranges")
 
 func _test_catalog_info_floor() -> void:
 	var def := ItemDB.item("trophy_forest_trail")

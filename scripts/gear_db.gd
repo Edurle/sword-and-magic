@@ -41,7 +41,8 @@ extends RefCounted
 ## (成功率 / 失败的后果 / 花费 / 保护券), 加成 = 强化的加成(同普通装备的 +n: "增幅时, 保留装备强化时增加的属性")+ 红字(amplify.stats 按等级算, 加在它那一种四维上)。
 ## 增幅书是消耗品(ItemDB 的 effect 里的 amplify), 用法见 Player.use_amplify_book
 ##
-## 随机词条(任务 85): 怪物随机装备和定向战利品掷词条(DropDB.roll_gear / roll_hunt), 商店卖的 / 开局礼包 / 掉落表里写死的那种是"新的", 不带(DNF 手游: 自制装备不行);
+##   variable 散件规则: lines 每个稀有度的第 n 个权重对应 n 行，prefixes / suffixes 以属性键指定修饰名。
+##     pool 追加散件专用词条。初始白板在转换页付费首次生成；购买、奖励及实掉的散件发放时生成。
 ## 词条记在 ItemStack.affixes 上(每条 {"id", "value", "locked"}), 穿着(没磨损)的时候属性算进 Inventory.stat_totals;
 ## 变换在 Inventory.reroll_affixes(锁着的不动), 界面是商店窗口的转换页(ShopUI.Tab.REROLL); 存档里坏了的由 fix_affixes 整理
 ##
@@ -81,11 +82,12 @@ static var _cost_rarity: Dictionary = {}
 static var _tickets: Dictionary = {}
 static var _disassemble: Dictionary = {}       ## 稀有度 id -> [{"id", "min", "max", "per_level"}]
 ## 随机词条(任务 85):
-##   _affix_count      稀有度 id -> 这一档的装备带几条
+##   _affix_count      稀有度 id -> 固定规则的行数，散件另查 variable.lines
 ##   _affix_pool       词条池, 按配置里的顺序: [{"id", "stat", "min", "max", "per_level", "weight", "slots": Array(空 = 什么部位都行), "rarities": Array(空 = 什么稀有度都行)}]
 ##   _affix_repeat     一件装备上同一种属性能不能出几条
 ##   _affix_gold / _affix_materials / _affix_rarity   变换的花费(写法同强化的花费, 没有 per_plus)
 ##   _affix_locks      稀有度 id -> 最多锁几条(没写的稀有度 = 条数 - 1)
+static var _variation := VariableAffixes.new()
 static var _affix_count: Dictionary = {}
 static var _affix_pool: Array[Dictionary] = []
 static var _affix_repeat := false
@@ -130,6 +132,7 @@ static func _reset() -> void:
 	_cost_rarity.clear()
 	_tickets.clear()
 	_disassemble.clear()
+	_variation = VariableAffixes.new()
 	_affix_count.clear()
 	_affix_pool.clear()
 	_affix_repeat = false
@@ -476,7 +479,7 @@ static func _parse_affix(raw) -> void:
 	if not (raw is Dictionary):
 		_fail("affix 不是一个对象(随机词条: count / pool / repeat / reroll)")
 		return
-	_check_keys(raw, ["count", "pool", "repeat", "reroll"], "affix")
+	_check_keys(raw, ["count", "pool", "repeat", "reroll", "variable"], "affix")
 	# 带几条: 稀有度 -> 条数
 	var count = raw.get("count", {})
 	if not (count is Dictionary):
@@ -497,6 +500,8 @@ static func _parse_affix(raw) -> void:
 		pool = []
 	for e in pool:
 		_parse_affix_entry(e)
+	if raw.has("variable"):
+		_parse_variable(raw.variable)
 	# 一件上同一种属性能不能出几条
 	var repeat = raw.get("repeat", false)
 	if repeat is bool:
@@ -548,6 +553,25 @@ static func _parse_affix(raw) -> void:
 			_fail("affix.reroll.locks.%s 要是一个 >= 0 的整数(这一档的装备最多锁几条): '%s'" % [id, str(locks[r])])
 
 ## 词条池里的一条 {id, stat, min, max, per_level, weight, slots, rarities}。写坏了报一条、不收
+## 额外池使用与原词条相同的校验，不让散件的新属性进入史诗、套装。
+static func _parse_variable(data: Variant) -> void:
+	if not data is Dictionary:
+		_fail("affix.variable 必须是一个对象")
+		return
+	_check_keys(data, ["lines", "prefixes", "suffixes", "pool"], "affix.variable")
+	_variation.parse(data, _fail)
+	if not data.get("pool", []) is Array:
+		_fail("affix.variable.pool 必须是数组")
+		return
+	for entry in data.get("pool", []):
+		var before := _affix_pool.size()
+		_parse_affix_entry(entry)
+		if _affix_pool.size() > before:
+			_affix_pool.back()["variable_only"] = true
+	for entry in _affix_pool:
+		if not _variation.prefixes.has(entry.stat) and not _variation.suffixes.has(entry.stat):
+			_fail("affix.variable 需要指定属性 %s 属于前缀还是后缀" % entry.stat)
+
 static func _parse_affix_entry(e) -> void:
 	if not (e is Dictionary):
 		_fail("affix.pool 里的一项不是一个对象: %s" % str(e))
@@ -765,10 +789,57 @@ static func affix_count(rarity: String) -> int:
 	ensure_loaded()
 	return int(_affix_count.get(rarity, 0))
 
-## def 这一件带几条随机词条: 装备按它的稀有度算(count); 不是装备 / 没配是 0
-static func affix_lines(def: ItemDef) -> int:
+## 基础品质和前后缀只用于散件。史诗与套装沿用计数表、普通词条池和原生属性。
+static func variable(def: ItemDef) -> bool:
 	ensure_loaded()
-	return affix_count(def.rarity) if def != null and def.type == ItemDef.Type.EQUIPMENT else 0
+	return _variation.accepts(def)
+
+static func line_range(def: ItemDef) -> Vector2i:
+	if variable(def):
+		return _variation.limits(def)
+	var n := affix_count(def.rarity) if def != null and def.type == ItemDef.Type.EQUIPMENT else 0
+	return Vector2i(n,n)
+
+## 上限也用于读档校验，避免把同一稀有度合法的多行装备截断。
+static func affix_lines(def: ItemDef) -> int:
+	return line_range(def).y
+
+static func can_roll_blank(stack: ItemStack) -> bool:
+	return stack != null and stack.affixes.is_empty() and stack.quality == 0 and variable(stack.def) and not affix_pool_for(stack.def).is_empty()
+
+## 仅在发放新装备时调用。预览、穿脱、回购、拾取、存读档都不重新生成。
+## original_roll 表示这一路来源原本就要给史诗或套装附加随机词条。
+static func generate(def: ItemDef, rng: RandomNumberGenerator = null, original_roll := false) -> ItemStack:
+	var stack := ItemStack.new(def)
+	if variable(def):
+		stack.roll_quality(rng)
+		stack.affixes = roll_affixes(def, rng)
+	elif original_roll:
+		stack.affixes = roll_affixes(def, rng)
+	return stack
+
+static func rolled_name(stack: ItemStack) -> String:
+	ensure_loaded()
+	return _variation.title(stack) if stack != null and stack.def != null else ""
+
+static func affix_side(entry: Dictionary) -> String:
+	ensure_loaded()
+	return I18n.t("Prefix") if _variation.prefixes.has(entry.stat) else I18n.t("Suffix")
+
+static func affix_perfect(line: Dictionary, def: ItemDef) -> bool:
+	var e := affix_entry(str(line.get("id", "")))
+	if e.is_empty() or not variable(def):
+		return false
+	var bounds := affix_range(e, def.level)
+	return bounds.y > bounds.x and line.get("value") == bounds.y
+
+static func affix_caption(line: Dictionary, def: ItemDef) -> String:
+	var text := affix_line_text(line)
+	if text.is_empty() or not variable(def):
+		return text
+	var e := affix_entry(str(line.id))
+	var bounds := affix_range(e, def.level)
+	return "%s · %s  [%s–%s]" % [affix_side(e), text, I18n.num(bounds.x), I18n.num(bounds.y)]
 
 ## 词条 id 在池子里的那一条({id, stat, min, max, per_level, weight, slots, rarities}); 没有返回空字典
 static func affix_entry(id: String) -> Dictionary:
@@ -786,6 +857,8 @@ static func affix_pool_for(def: ItemDef) -> Array[Dictionary]:
 		return out
 	for e in _affix_pool:
 		var slots: Array = e["slots"]
+		if e.get("variable_only", false) and not _variation.accepts(def):
+			continue
 		var rarities: Array = e["rarities"]
 		if (slots.is_empty() or slots.has(def.slot)) and (rarities.is_empty() or rarities.has(def.rarity)):
 			out.append(e)
@@ -802,7 +875,8 @@ static func affix_range(e: Dictionary, level: int) -> Vector2i:
 static func roll_affixes(def: ItemDef, rng: RandomNumberGenerator = null) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var taken := {}
-	for i in affix_lines(def):
+	var n := _variation.count(def, rng) if variable(def) else affix_lines(def)
+	for i in n:
 		var line := _draw_affix(def, taken, "", rng)
 		if line.is_empty():
 			break
@@ -937,6 +1011,8 @@ static func _draw_affix(def: ItemDef, taken: Dictionary, avoid: String, rng: Ran
 					candidates.append(e)
 	if candidates.is_empty():
 		candidates = pool
+	if variable(def):
+		candidates = _variation.balance(candidates, taken)
 	var e := candidates[_weighted_pick(candidates, rng)]
 	var r := affix_range(e, def.level)
 	var value: int = rng.randi_range(r.x, r.y) if rng != null else randi_range(r.x, r.y)

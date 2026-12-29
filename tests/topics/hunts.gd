@@ -26,7 +26,7 @@ func _test_hunts() -> void:
 				var gear := rolls[0]
 				seen[gear.def.id] = true
 				ok = ok and gear.count == 1 and choices.has(gear.def.id) and gear.def.attune == job and not gear.def.monster_drop \
-					and not gear.affixes.is_empty() and gear.affixes.size() == GearDB.affix_lines(gear.def)
+					and not gear.affixes.is_empty() and gear.affixes.size() >= GearDB.line_range(gear.def).x and gear.affixes.size() <= GearDB.line_range(gear.def).y
 				ok = ok and (rolls.size() == 1 if i < 5 else rolls.size() == 2 and rolls[1].def.id == "element_shard" and rolls[1].count == 1)
 			ok = ok and seen.size() == choices.size()
 		_check(ok, "HUNTS: all eight bosses match the preview, one class item with affixes at any drop rate, both paths roll and later bosses give a shard - " + job)

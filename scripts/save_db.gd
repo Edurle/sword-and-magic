@@ -5,7 +5,7 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 14, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 15, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -20,11 +20,11 @@ extends RefCounted
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
 ##               "inventory": {"gold": 150,
 ##                             "imprints": [收录过的首领装备 id],  # 背包、穿戴和回购物品均可写 imprint_effect / imprint_trigger 来源 id
-##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化 / 磨损 / 红字 / 随机词条不是默认值的装备再多 "plus" / "durability" / "amplify" /
+##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 额外数据有 "quality"（基础品质）/ "plus" / "durability" / "amplify" /
 ##                                    "affixes": [{"id": 词条, "value": 数值, "locked": true 锁着的那条才有}], ...]},
-##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?, "amplify"?, "affixes"?}},
+##                             "equipped": {部位 id: {"id", "count", "quality"?, "plus"?, "durability"?, "amplify"?, "affixes"?}},
 ##                             "quick": [null | {"id", "count"}],
-##                             "buyback": {商店 id: [{"id", "count", "total", "plus"?, "durability"?, "amplify"?, "affixes"?}]},
+##                             "buyback": {商店 id: [{"id", "count", "total", "quality"?, "plus"?, "durability"?, "amplify"?, "affixes"?}]},
 ##                             "expanded": 物品栏每一页开着几行}},                  # 版本 2 加的
 ##               "quests": {"active": {任务 id: {"since": [每个目标接的时候它看的计数是多少], "tracked": 追踪没}},
 ##                          "done": {任务 id: 完成过几次}, "day": {任务 id: 每日任务最近一次完成是在哪个重置日},
@@ -59,7 +59,8 @@ extends RefCounted
 ##   11 -> 12  skills.runes 只保存已学技能的符文选择，旧存档的全部技能保持原样。
 ##   12 -> 13  每角色的战斗方案，首次保存方案时给引用的装备分配 uid。
 ## 版本 14 加入可选的装备收藏与追踪目标。
-const VERSION := 14
+## 版本 15 增加单件装备的可选基础品质，旧档一律用原值，不补掷。
+const VERSION := 15
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -226,6 +227,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version < 15 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
+		_clear_legacy_quality(data.player.inventory)
 	if from_version < 14:
 		data.erase("goals")
 	if from_version < 13 and data.get("player") is Dictionary:
@@ -242,6 +245,20 @@ static func _upgrade(data: Dictionary, from_version: int) -> void:
 	if from_version < 8:
 		data.erase("records")
 	data["version"] = VERSION
+
+## 旧格式不接受提前写入的品质。其他装备数据（包括旧词条、强化和方案标识）照常校验。
+static func _clear_legacy_quality(inv: Dictionary) -> void:
+	var rows: Array = [inv.get("quick")]
+	if inv.get("equipped") is Dictionary:
+		rows.append(inv.equipped.values())
+	for section: String in ["bag", "buyback"]:
+		if inv.get(section) is Dictionary:
+			rows.append_array(inv[section].values())
+	for row: Variant in rows:
+		if row is Array:
+			for entry: Variant in row:
+				if entry is Dictionary:
+					entry.erase("quality")
 
 ## 人物的名字: 没写(4 版的存档)= 默认名; 写了空白的 / 不是文字的也按默认名算并报出来; 首尾空白去掉、超长的截掉(同创建角色时)
 static func _name(player: Dictionary) -> String:
@@ -542,6 +559,7 @@ static func _unlock(row: Array, page: String, open: int) -> void:
 ## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}(强化 / 磨损 / 红字不是默认值的装备再多 "plus" / "durability" / "amplify", 和 ItemStack.to_save 一个样)。
 ## 不认识的道具当成空格; 个数没写 = 1 个, 不是整数按 1 算, 超出 [1, 堆叠上限] 的夹回来;
 ## 强化等级超出 [0, 这个部位的上限] 的夹回来(不能强化的部位只能是没有), 耐久不是 0 ~ 上限之间的数(写坏了)按满的算;
+## 基础品质只收有对应属性的散件上合法的整数，写坏了恢复原值，不将越界数夹成满品质；
 ## 红字(任务 84, "amplify")不是四维的一种 / 打在不能强化的装备上: 丢掉;
 ## 随机词条(任务 85, "affixes")不认识的 / 这一件用不上的丢掉, 数值越界的夹回来, 多出来的条数 / 锁丢掉(见 GearDB.fix_affixes), 整理完了还有的才写出来
 static func _stack(v, where: String, book: Dictionary = {}) -> Variant:
@@ -556,6 +574,11 @@ static func _stack(v, where: String, book: Dictionary = {}) -> Variant:
 	if v.has("count"):
 		count = _whole(v["count"], "%s: %s 的个数" % [where, def.id], 1, def.max_stack, 1)
 	var out := {"id": def.id, "count": count}
+	if v.has("quality"):
+		if ItemStack.valid_quality(def, v["quality"]):
+			out["quality"] = int(v["quality"])
+		else:
+			_fail("%s 的装备品质无效，恢复基础属性原值" % where)
 	if v.has("uid"):
 		if def.type == ItemDef.Type.EQUIPMENT and ItemStack.valid_uid(v["uid"]):
 			out["uid"] = v["uid"]

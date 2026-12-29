@@ -5,6 +5,7 @@ extends CanvasLayer
 ## 普通模式在店招下显示当前报价与库存，按住 Shift 看到整批价格。购买装备可比对穿戴收益；强化预览按当前保护券和步骤显示风险。
 ## 数据在 ShopDB(商店卖什么、价钱)、GearDB(强化 / 分解 / 修理的规则)和人物的 Inventory(金币、物品栏、回购列表)里;
 ## 这里只显示它们、调用 Inventory 的方法。规则本身不在界面里。
+## 购买预览只用模板和可变范围，回购与服务展示实物。转换页末尾列可首次开词条的旧件，进二级页再付费。
 ##
 ##   买(Buy):        商店的货, 一行一件: 图标、名字、单价。左键买 1 个, Shift + 左键一次买 BATCH 个
 ##   卖(Sell):       物品栏和快捷栏里的东西(穿在身上的不列、商店不收的不列), 一行一格: 整堆能卖多少。左键整堆卖出
@@ -635,7 +636,11 @@ func _reroll_now() -> void:
 
 ## 一件装备的词条写成货单里名字后面的小字: "2 lines  ·  1 locked"(没锁着的不写后半句)
 func _lines_text(stack: ItemStack) -> String:
+	if GearDB.can_roll_blank(stack):
+		return I18n.t("Roll first affixes")
 	var text := I18n.n("%d line", "%d lines", stack.affixes.size(), [stack.affixes.size()])
+	if stack.quality > 0:
+		text += "  ·  " + I18n.f("Base quality %d%%", [stack.quality])
 	if stack.locked_affixes() > 0:
 		text += "  ·  " + I18n.f("%d locked", [stack.locked_affixes()])
 	return text
@@ -646,13 +651,16 @@ func _add_reroll_rows(inv: Inventory, piece: ItemStack) -> void:
 	var top := _add_row(piece.def, 1, 0, {"kind": "back"}, piece)
 	top.note = _lines_text(piece)
 	top.right = I18n.t("Back")
+	var first := GearDB.can_roll_blank(piece)
+	if first:
+		top.note = _roll_range(piece.def)
 	var can_lock := piece.locked_affixes() < GearDB.affix_lock_limit(piece)
 	for i in piece.affixes.size():
 		var line: Dictionary = piece.affixes[i]
 		var row_view := _add_row(piece.def, 1, 0, {"kind": "line", "index": i}, piece)
 		row_view.icon = false
-		row_view.label = GearDB.affix_line_text(line)
-		row_view.name_tint = UiKit.AFFIX
+		row_view.label = GearDB.affix_caption(line, piece.def)
+		row_view.name_tint = UiKit.KEY if GearDB.affix_perfect(line, piece.def) else UiKit.AFFIX
 		var held := bool(line.get("locked", false))
 		row_view.note = I18n.t("locked") if held else ""
 		row_view.right = (I18n.t("Unlock") if held else I18n.t("Lock")) if held or can_lock else "—"
@@ -660,12 +668,27 @@ func _add_reroll_rows(inv: Inventory, piece: ItemStack) -> void:
 	var cost := GearDB.affix_reroll_cost(piece.def)
 	var go := _add_row(piece.def, 1, 0, {"kind": "go"}, piece)
 	go.icon = false
-	go.label = I18n.t("Reroll the unlocked lines")
+	go.label = I18n.t("Roll first affixes") if first else I18n.t("Reroll the unlocked lines")
 	if _sign != null:
 		go.name_tint = BattleTrim.BRIGHT
-	go.note = I18n.n("%d of %d line", "%d of %d lines", free, [free, piece.affixes.size()])
+	if first:
+		if ItemStack.can_roll_quality(piece.def):
+			go.note = I18n.t("Random base quality may lower base stats.")
+			go.note_bad = true
+	else:
+		go.note = I18n.n("%d of %d line", "%d of %d lines", free, [free, piece.affixes.size()])
 	go.right = _cost_text(cost)
-	go.too_dear = free <= 0 or not inv.can_afford(cost)
+	go.too_dear = (not first and free <= 0) or not inv.can_afford(cost)
+
+## 同一份范围用于商店的模板预览和铁匠铺首次开词条，绝不构造随机成品。
+func _roll_range(item: ItemDef) -> String:
+	var bounds := GearDB.line_range(item)
+	var count := str(bounds.x) if bounds.x == bounds.y else "%d–%d" % [bounds.x, bounds.y]
+	var parts: PackedStringArray = []
+	if ItemStack.can_roll_quality(item):
+		parts.append(I18n.f("Base quality %d–%d%%", [ItemStack.QUALITY_MIN, ItemStack.QUALITY_MAX]))
+	parts.append(I18n.f("Affixes %s", [count]))
+	return "  ·  ".join(parts)
 
 # ---------------------------------------------------------------- 刻印
 ## 刻印台沿用柜台的确认层。挂起时保存实物、所选搭配和提取提示，不能在确认期间偷换目标。
@@ -703,7 +726,7 @@ func _recipe_valid() -> bool:
 func _write_imprint_confirm() -> void:
 	var stack := _pending_stack
 	var extract := _pending_kind == ImprintPanel.EXTRACT
-	_confirm_name.text = stack.prefix()+I18n.t(stack.def.display_name)
+	_confirm_name.text = stack.prefix() + GearDB.rolled_name(stack)
 	_confirm_name.add_theme_color_override("font_color",ItemDB.rarity_color(stack.def.rarity))
 	var quote := ""
 	var body := ""
@@ -780,7 +803,7 @@ func _write_confirm() -> void:
 		if clipped:
 			line = I18n.f("Gold limit   ·   you receive %s G", [I18n.num(ShopDB.gold_max() - game.player.inventory.gold)])
 		_confirm_quote.text = line
-	_confirm_name.text = stack.prefix() + I18n.t(def.display_name)
+	_confirm_name.text = stack.prefix() + GearDB.rolled_name(stack)
 	_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(def.rarity))
 	match _pending_kind:
 		ASK_REINFORCE:
@@ -918,7 +941,12 @@ func _hint_for(tab: int) -> String:
 		Tab.DISASSEMBLE:
 			return I18n.t("Click: disassemble      rare or better asks first")
 		Tab.REROLL:
-			return I18n.t("Click a line: lock / unlock it      Reroll: the unlocked lines change at random") if _reroll_piece != null else I18n.t("Click: pick a piece of gear")
+			if _reroll_piece == null:
+				return I18n.t("Click: pick a piece of gear")
+			var piece := game.player.inventory.stack_at(_reroll_piece)
+			if piece != null and GearDB.can_roll_blank(piece):
+				return I18n.t("Random base quality may lower base stats.") if ItemStack.can_roll_quality(piece.def) else I18n.t("Roll first affixes")
+			return I18n.t("Click a line: lock / unlock it      Reroll: the unlocked lines change at random")
 	return I18n.f("Click: buy 1      Shift + click: buy %d", [BATCH])
 
 ## 货单为空时那一句
@@ -997,16 +1025,23 @@ func _rebuild_rows() -> void:
 				var row_view := _add_row(stack.def, 1, 0, ref, stack)
 				row_view.right = "→ " + _range_text(GearDB.disassemble_outputs(stack.def))
 		Tab.REROLL:
-			# 转换页(任务 85): 进到某一件的词条里了就是它那几行; 不然列出带随机词条的装备(这一件没了 / 词条没了也回到列表)
+			# 已有词条的装备优先，尚未开词条的旧件放在后面。
 			var piece: ItemStack = inv.stack_at(_reroll_piece) if _reroll_piece != null else null
-			if piece != null and piece.affixes.is_empty():
+			if piece != null and piece.affixes.is_empty() and not GearDB.can_roll_blank(piece):
 				piece = null
 			if piece == null:
 				_reroll_piece = null
+				var candidates: Array[Inventory.Ref] = []
+				var blanks: Array[Inventory.Ref] = []
 				for ref in inv.equipment_refs():
 					var stack := inv.stack_at(ref)
-					if stack.affixes.is_empty():
-						continue
+					if not stack.affixes.is_empty():
+						candidates.append(ref)
+					elif GearDB.can_roll_blank(stack):
+						blanks.append(ref)
+				candidates.append_array(blanks)
+				for ref in candidates:
+					var stack := inv.stack_at(ref)
 					var cost := GearDB.affix_reroll_cost(stack.def)
 					var row_view := _add_row(stack.def, 1, 0, ref, stack)
 					row_view.note = _lines_text(stack)
@@ -1059,6 +1094,8 @@ func _prepare_row(row_view: GoodsRow) -> void:
 			offer.blocked = not offer.credit and offer.total > inv.gold
 			if item.type == ItemDef.Type.EQUIPMENT:
 				offer.description = "Lv.%d   ·   %s" % [item.level, I18n.t(ItemDB.slot_name(item.slot))]
+				if stack != null and stack.quality > 0:
+					offer.description += "  ·  " + I18n.f("Base quality %d%%", [stack.quality])
 			elif not item.effect.is_empty():
 				offer.description = ItemDB.describe_effect(item.effect)
 			else:
@@ -1138,7 +1175,7 @@ func _receipt(row_view: GoodsRow = null) -> void:
 		_summary.add_theme_color_override("font_color",CounterTrim.MUTED)
 		return
 	var message := I18n.f("Entries  %d", [_rows.size()])
-	var visible_rows := 6 if _tab == Tab.REROLL and _reroll_piece != null else CounterTrim.ROWS
+	var visible_rows := 7 if _tab == Tab.REROLL and _reroll_piece != null else CounterTrim.ROWS
 	if _rows.size() > visible_rows:
 		message += "     ·     " + I18n.t("Scroll for more")
 	var color := CounterTrim.MUTED
@@ -1176,7 +1213,8 @@ func _add_row(def: ItemDef, count: int, price: int, target: Variant, stack: Item
 		if target is Dictionary:
 			row_view.service = target.get("kind", "")
 			if row_view.service == "line":
-				row_view.custom_minimum_size.y = 32
+				# 柜台高度 232，两行装备和操作共 88，六个间距 18，五条均分剩余的 126。
+				row_view.custom_minimum_size.y = 25 if stack.affixes.size() >= 5 else 32
 	row_view.stack = stack
 	row_view.count = count
 	row_view.price = price
@@ -1198,6 +1236,9 @@ func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
 	var extra: PackedStringArray = []
 	if _tab == Tab.ENHANCE and index >= 0:
 		extra = _reinforce_lines(row_view.stack)
+	if _tab == Tab.BUY and row_view.stack == null and GearDB.variable(row_view.def):
+		extra.append(I18n.t("Base stats shown. Rolls on purchase"))
+		extra.append(_roll_range(row_view.def))
 	var preview := row_view.stack
 	var compare := _sign != null and _tab in [Tab.BUY, Tab.BUYBACK] and row_view.def.type == ItemDef.Type.EQUIPMENT
 	if compare and preview == null:
@@ -1495,7 +1536,7 @@ class GoodsRow extends Control:
 			return ""
 		if label != "":
 			return label
-		return (stack.prefix() if stack != null else "") + I18n.t(def.display_name)
+		return stack.prefix() + GearDB.rolled_name(stack) if stack != null else I18n.t(def.display_name)
 
 	func note_text() -> String:
 		return note if def != null else ""

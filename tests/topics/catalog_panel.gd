@@ -88,7 +88,7 @@ func _test_catalog_panel_sources() -> void:
 	book.select_route(-1)
 	_check(book.source == book.sources.size()-1 and not book.route().tiers[book.tier].is_empty(), "CATALOG: route pages wrap and always select an eligible tier")
 	book.choose(ItemDB.item("training_sword"))
-	_check(book.sources.is_empty() and not book.notes(2).is_empty() and book.notes(1).size() == 1, "CATALOG: town-only gear has no farm route or random pool")
+	_check(book.sources.is_empty() and not book.notes(2).is_empty() and book.notes(1).has(I18n.f("Affixes %d–%d  ·  Prefixes & suffixes", [1,2])), "CATALOG: town-only gear has random stats and no farm route")
 	await _drop(main)
 
 func _catalog_click(control: Control) -> void:

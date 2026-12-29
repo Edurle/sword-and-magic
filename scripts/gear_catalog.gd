@@ -152,6 +152,8 @@ func notes(tab: int) -> Array[String]:
 		return CatalogInfo.effects(item)
 	if tab == 1:
 		lines = CatalogInfo.affixes(item, tier, route().get("kind", ""))
+		if GearDB.variable(item):
+			return CatalogInfo.roll_notes(item, _job) + lines
 		if lines.is_empty():
 			lines.append(I18n.t("No random affixes from this source."))
 		else:

@@ -1,14 +1,20 @@
 class_name ItemStack
 extends RefCounted
-## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(强化等级 / 耐久 / 红字 / 随机词条 / 刻印)。
+## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(基础品质 / 强化等级 / 耐久 / 红字 / 随机词条 / 刻印)。
 ## 战斗方案只引用装备的 uid。首次存入方案才分配，换装、强化、卖出回购、读档都保留同一标识。
 ## 装备的数量永远是 1(一件一格, 实例数据才有地方放), 消耗品 / 材料可以堆到 max_stack。
-## 新建的一格是新的: 没强化、满耐久、没有红字、没有随机词条(商店卖的、开局礼包、掉落表里写死的那种都从这里出)。强化 / 磨损 / 打红字 / 掷词条改的是这一格
+## 新建的一格用原值，没强化、满耐久、没有红字、没有随机词条。掷品质 / 强化 / 磨损 / 打红字 / 掷词条改的是这一格
 ## (规则在 Inventory / DropDB), 它离开物品栏(扔在地上、卖进回购列表)再回来数据还在; 存档里不是默认值的才写出来(见 to_save / from_save)
+
+const QUALITY_MIN := 90
+const QUALITY_MAX := 110
+const QUALITY_STATS := ["atk", "matk", "def", "mdef", "hp", "mp", "str", "int", "vit", "spi"]
 
 var def: ItemDef
 var count := 1
 var uid := ""
+## 同一件的基础属性共用一个品质值。0 表示没掷过，旧装备保留原值，100 则是掷到了原值。
+var quality := 0
 ## 强化等级(只有装备有意义; 见 GearDB)
 var plus := 0
 ## 还剩多少耐久(小数, 显示的时候向上取整)。不会磨损的装备(ItemDef.durability 是 0)是 0
@@ -50,6 +56,7 @@ static func valid_uid(value: Variant) -> bool:
 func split(n: int) -> ItemStack:
 	var s := ItemStack.new(def, n)
 	s.uid = uid
+	s.quality = quality
 	s.plus = plus
 	s.durability = durability
 	s.amplify = amplify
@@ -82,6 +89,46 @@ func prefix() -> String:
 func amplified() -> bool:
 	return amplify != ""
 
+## 只浮动基础正整数。百分比、抗性、攻击属性和改变招式的机制数值原样保留。
+static func variable_stat(item: ItemDef, key: String) -> bool:
+	return GearDB.variable(item) and key in QUALITY_STATS and ItemDB.whole_number(item.stats.get(key), 1)
+
+static func can_roll_quality(item: ItemDef) -> bool:
+	if item != null:
+		for key: String in item.stats:
+			if variable_stat(item, key):
+				return true
+	return false
+
+static func valid_quality(item: ItemDef, value: Variant) -> bool:
+	return ItemDB.whole_number(value, QUALITY_MIN) and value <= QUALITY_MAX and can_roll_quality(item)
+
+## 没有可浮动属性就不消耗随机数。只在装备生成时调用，背包转移与读档均沿用原品质。
+func roll_quality(rng: RandomNumberGenerator = null) -> void:
+	if can_roll_quality(def):
+		quality = rng.randi_range(QUALITY_MIN, QUALITY_MAX) if rng != null else randi_range(QUALITY_MIN, QUALITY_MAX)
+
+## 按品质百分比四舍五入。个位数的浮动幅度按 10 点计算，保证上下限有差别，最低为 1。
+static func _scaled(base: int, grade: int) -> int:
+	return maxi(1, roundi(base + maxi(10, base) * (grade - 100) / 100.0))
+
+static func base_range(item: ItemDef, key: String) -> Vector2i:
+	var base := roundi(item.stats.get(key, 0)) if item != null else 0
+	if not variable_stat(item, key):
+		return Vector2i(base, base)
+	return Vector2i(_scaled(base, QUALITY_MIN), _scaled(base, QUALITY_MAX))
+
+## 只计算原件的基础属性。强化、增幅和随机词条在 Inventory 中另外累加。
+func base_stats() -> Dictionary:
+	if def == null:
+		return {}
+	var stats := def.stats.duplicate()
+	if quality >= QUALITY_MIN and quality <= QUALITY_MAX:
+		for key: String in stats:
+			if variable_stat(def, key):
+				stats[key] = _scaled(int(stats[key]), quality)
+	return stats
+
 ## 强化的属性加成(键 -> 数值; 增幅的装备也带着这一份——"增幅时, 保留装备强化时增加的属性"); 没强化是空的
 func enhance_stats() -> Dictionary:
 	return GearDB.enhance_stats(def.slot, plus) if def != null and plus > 0 else {}
@@ -109,9 +156,11 @@ func locked_affixes() -> int:
 	return n
 
 ## 存档 / 回购列表里的一格: {"id", "count"}, 强化过 / 磨损过 / 打了红字的再带上 "plus" / "durability" / "amplify";
-## 带随机词条的多一项 "affixes": [{"id", "value"}], 锁着的那一条再多 "locked": true
+## 掷过品质的多一项 "quality"。带随机词条的多一项 "affixes": [{"id", "value"}], 锁着的那一条再多 "locked": true
 func to_save() -> Dictionary:
 	var out := {"id": def.id, "count": count}
+	if valid_quality(def, quality):
+		out["quality"] = quality
 	if not uid.is_empty():
 		out["uid"] = uid
 	if not imprint_effect.is_empty():
@@ -139,6 +188,8 @@ static func from_save(data: Dictionary) -> ItemStack:
 	var s := ItemStack.new(ItemDB.item(str(data.get("id", ""))), int(data.get("count", 1)))
 	if s.def != null and s.def.type == ItemDef.Type.EQUIPMENT and valid_uid(data.get("uid")):
 		s.uid = data["uid"]
+	if valid_quality(s.def, data.get("quality")):
+		s.quality = int(data["quality"])
 	s.plus = int(data.get("plus", 0))
 	if s.wears() and data.has("durability"):
 		s.durability = clampf(float(data["durability"]), 0.0, float(s.def.durability))

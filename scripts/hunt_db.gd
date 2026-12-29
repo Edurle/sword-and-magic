@@ -200,8 +200,7 @@ static func target(room: String, job: String) -> String:
 	return ""
 
 static func gear(id: String, rng: RandomNumberGenerator = null, tier := 0) -> ItemStack:
-	var stack := ItemStack.new(ItemDB.item(id))
-	stack.affixes = GearDB.roll_affixes(stack.def, rng)
+	var stack := GearDB.generate(ItemDB.item(id), rng, true)
 	# 只有战场实掉的定向件保底首条数值。词条种类、锁定、重铸和存档的上下限都不变。
 	if tier >= 2 and not stack.affixes.is_empty():
 		var first: Dictionary = stack.affixes[0]

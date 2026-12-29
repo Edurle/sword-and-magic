@@ -115,7 +115,7 @@ func picture_size() -> Vector2:
 
 func caption() -> Dictionary:
 	var def := stack.def
-	return {"name": stack.prefix() + I18n.t(def.display_name), "suffix": " ×" + I18n.num(stack.count) if stack.count > 1 else "",
+	return {"name": stack.prefix() + GearDB.rolled_name(stack), "suffix": " ×" + I18n.num(stack.count) if stack.count > 1 else "",
 		"tint": ItemDB.rarity_color(def.rarity), "rank": 100 if highlighted else ItemDB.rarity_rank(def.rarity),
 		"above": label_above, "focus": highlighted, "key": SkillDB.action_key("pick_up") if highlighted else ""}
 

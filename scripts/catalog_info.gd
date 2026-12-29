@@ -48,18 +48,42 @@ static func _stats(stats: Dictionary) -> String:
 ## 定向件只有第一条受难度保底。并列展示完整范围与首条范围，避免把保底误写成所有词条都生效。
 static func affixes(def: ItemDef, tier: int, kind: String) -> Array[String]:
 	var lines: Array[String] = []
-	if kind in ["", "fixed"] or GearDB.affix_lines(def) == 0:
+	if GearDB.affix_lines(def) == 0 or kind in ["", "fixed"] and not GearDB.variable(def):
 		return lines
 	var boosted := tier >= 2 and kind in ["trophy", "target", "single"]
 	for entry: Dictionary in GearDB.affix_pool_for(def):
 		var bounds := GearDB.affix_range(entry, def.level)
 		var key := str(entry.stat)
 		var line := ItemDB.stat_name(key) + " " + _range_text(key, bounds.x, bounds.y)
+		if GearDB.variable(def):
+			line = GearDB.affix_side(entry) + "  ·  " + line
 		if boosted:
 			var floor_value := bounds.y if tier >= 3 else ceili((bounds.x + bounds.y) * 0.5)
 			line += " · " + I18n.f("First affix %s", [_range_text(key, floor_value, bounds.y)])
 		lines.append(line)
 	return lines
+
+## 在原件的词条页显示底材区间，不为预览掷点。初始件要到铁匠铺付费开启。
+static func roll_notes(def: ItemDef, job: String) -> Array[String]:
+	var result: Array[String] = []
+	if not GearDB.variable(def):
+		return result
+	var span := GearDB.line_range(def)
+	result.append(I18n.f("Affixes %d–%d  ·  Prefixes & suffixes", [span.x, span.y]))
+	if ItemStack.can_roll_quality(def):
+		var stats := PackedStringArray()
+		for key: String in def.stats:
+			if ItemStack.variable_stat(def, key):
+				var limits := ItemStack.base_range(def, key)
+				stats.append(ItemDB.stat_name(key) + " " + _range_text(key, limits.x, limits.y))
+		result.append(I18n.f("Base quality %d–%d%%", [ItemStack.QUALITY_MIN, ItemStack.QUALITY_MAX]) + "  ·  " + "   ".join(stats))
+	var extra := outside(def, job)
+	if extra.has(I18n.t("Starting gear")):
+		extra.erase(I18n.t("Starting gear"))
+		result.append(I18n.t("Starter copy  ·  unrolled") + "  ·  " + I18n.t("Can be rolled at the forge."))
+	if not extra.is_empty():
+		result.append(I18n.t("Purchase or reward  ·  random stats"))
+	return result
 
 static func _range_text(key: String, low: int, high: int) -> String:
 	var value := ItemDB.format_stat(key, low)
