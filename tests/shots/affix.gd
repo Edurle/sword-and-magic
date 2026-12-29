@@ -3,12 +3,12 @@ extends "res://tests/capture_base.gd"
 ## 共用的辅助函数在 tests/capture_base.gd(这个文件继承它)。新加一组: 新开一个文件、写 _capture_xxx(), 入口的 PARTS 里加一行
 
 # ---------------------------------------------------------------- 随机词条(任务 85)
-## 98 ~ 98m 是装备的随机词条: 史诗与套装沿用旧行数，散件数量浮动，铁匠铺加入转换页。
+## 98 ~ 98m 是装备的随机词条: 史诗固定两条，套装沿用旧行数，散件数量浮动，铁匠铺加入转换页。
 ## 锁定行保留，其余行重掷。只拍这一段用 --part=affix。词条按固定种子抽取。
-## 98 铁匠铺的转换页, 身上还没有现成词条，列出可首次开词条的装备; 98b 物品栏里一件史诗武器(三条, 一条锁着)的提示框——词条的那一块、格子角上的小圆点;
+## 98 铁匠铺的转换页, 身上还没有现成词条，列出可首次开词条的装备; 98b 物品栏里一件史诗武器(两条, 一条锁着)的提示框——词条的那一块、格子角上的小圆点;
 ## 98c 转换页的列表(每件几条、锁着几条, 右边是花费); 98d 进到那一件的词条里(头一行回到列表、每条一行——锁着的写 Unlock、没锁的写 Lock、最后是 Reroll 那一行);
 ## 98e 鼠标停在一条上(提示框); 98f 转换之后(状态行写换了几条、花了多少; 锁着的那条没变); 98g 钱不够(那一行是买不起的样子, 状态行);
-## 98h 材料不够; 98i 能锁的条数满了(第三条不写 Lock, 右边是 —); 98j / 98k 中文的转换页和提示框;
+## 98h 材料不够; 98i 能锁的条数满了(第一条不写 Lock, 右边是 —); 98j / 98k 中文的转换页和提示框;
 ## 98l / 98m 地牢里怪物掉的一件史诗(光柱)、捡起来以后物品栏里带着词条(掉落表是现摆的探针, 拍完换回真的)
 func _capture_affix() -> void:
 	Input.warp_mouse(_to_window(Vector2(640.0, 700.0)))
@@ -42,16 +42,14 @@ func _capture_affix() -> void:
 	await _shot("98_affix_shop_empty")
 	await _press("ui_cancel")
 	await _step(4)
-	# 三件带词条的装备: 史诗的武器三条(第三条锁着)、稀有的戒指一条、神器的耳环两条(掷点用固定的种子); 转换要的材料
+	# 三件带词条的装备: 史诗的武器两条(第二条锁着)、稀有的戒指和神器的耳环(掷点用固定的种子); 转换要的材料
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8501
 	for id in ["ember_blade", "falcon_ring", "silver_earring"]:
-		inv.add(ItemDB.item(id))
-		var ref: Inventory.Ref = _ref_of(inv, id)
-		inv.stack_at(ref).affixes = GearDB.roll_affixes(ItemDB.item(id), rng)
+		inv.add_stack(GearDB.generate(ItemDB.item(id), rng, true))
 	var blade_ref: Inventory.Ref = _ref_of(inv, "ember_blade")
 	var blade: ItemStack = inv.stack_at(blade_ref)
-	blade.affixes[2]["locked"] = true
+	blade.affixes[1]["locked"] = true
 	inv.add(ItemDB.item("element_shard"), 20)
 	inv.changed.emit()
 	await _step(2)
@@ -70,7 +68,7 @@ func _capture_affix() -> void:
 	await _click_shop_tab(shop_ui, 6)
 	await _step(2)
 	await _shot("98c_affix_shop_list")
-	# 98d. 点那一件史诗武器: 进到它的词条里——头一行是这一件(点它回到列表), 每条一行, 锁着的写 locked / Unlock, 最后是 Reroll 那一行(2 of 3 lines, 花费)
+	# 98d. 点那一件史诗武器: 进到它的词条里——头一行是这一件(点它回到列表), 每条一行, 锁着的写 locked / Unlock, 最后是 Reroll 那一行(1 of 2 lines, 花费)
 	await _mouse_click(shop_ui.row(_shop_row_of(shop_ui, "ember_blade")).get_global_rect().get_center())
 	await _step(2)
 	await _mouse_move(OUTSIDE)
@@ -79,7 +77,7 @@ func _capture_affix() -> void:
 	# 98e. 鼠标停在第一条上: 提示框是这一件的, 词条那一块里锁着的那条带着记号
 	await _mouse_move(shop_ui.row(1).get_global_rect().get_center())
 	await _shot("98e_affix_line_tooltip")
-	# 98f. 点 Reroll 那一行: 没锁的两条各换了一条新的(种子固定), 锁着的那条没变; 状态行写换了几条、花了多少
+	# 98f. 点 Reroll 那一行: 没锁的一条改掷数值(种子固定), 锁着的那条没变; 状态行写换了几条、花了多少
 	await _mouse_move(OUTSIDE)
 	seed(8502)
 	await _mouse_click(shop_ui.row(shop_ui.row_count() - 1).get_global_rect().get_center())   # 最后那一行 = Reroll
@@ -106,12 +104,12 @@ func _capture_affix() -> void:
 	await _mouse_move(OUTSIDE)
 	await _step(4)
 	await _shot("98h_affix_no_material")
-	# 98i. 再锁一条: 能锁的条数满了(三条最多锁两条), 最后那条的右边是 —(锁不上)
+	# 98i. 尝试再锁一条: 能锁的条数满了(两条最多锁一条)，最后一条保持锁定
 	await _until(func() -> bool: return shop_ui._status_time <= 0.0, 400)
 	inv.add(ItemDB.item("element_shard"), 20)
 	inv.changed.emit()
 	await _step(2)
-	await _mouse_click(shop_ui.row(1).get_global_rect().get_center())   # 第一条: 锁上
+	await _mouse_click(shop_ui.row(1).get_global_rect().get_center())   # 第一条已不能锁
 	await _mouse_move(OUTSIDE)
 	await _step(2)
 	await _shot("98i_affix_lock_full")
@@ -131,7 +129,7 @@ func _capture_affix() -> void:
 	await _step(4)
 	await _drop(main)
 
-	# 98l / 98m. 怪物掉的一件史诗: 掉落表换成只掉史诗的探针, 打死一只史莱姆——地上一件带三条词条的武器(史诗的光柱); 捡起来以后物品栏里带着词条
+	# 98l / 98m. 怪物掉的一件史诗: 掉落表换成只掉史诗的探针, 打死一只史莱姆——地上一件带两条词条的武器(史诗的光柱); 捡起来以后物品栏里带着词条
 	DropDB._reset()
 	DropDB._parse({
 		"gold": {"chance": 0.0},
@@ -165,7 +163,7 @@ func _capture_affix() -> void:
 			await _step(6)
 			await _press("pick_up")
 			await _step(10)
-		# 98m. 捡起来的那一件: 物品栏的格子上有小圆点, 提示框里三条词条
+		# 98m. 捡起来的那一件: 物品栏的格子上有小圆点, 提示框里两条词条
 		await _press("toggle_inventory")
 		await _step(4)
 		await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())

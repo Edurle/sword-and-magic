@@ -92,7 +92,7 @@ func _test_base_jewelry() -> void:
 		var piece := inv.stack_at(ref)
 		if piece != null and piece.quality == 107 and RuneWords.on_piece(piece) == "briar" and BaseTraits.title(piece.def) != "":
 			found += 1
-	_check(found == 3 and "briar" in inv.words and clean.version == 18 and SaveDB.errors.is_empty(),"BASE: new jewelry round trips using the existing save format")
+	_check(found == 3 and "briar" in inv.words and clean.version == 19 and SaveDB.errors.is_empty(),"BASE: new jewelry round trips using the existing save format")
 	var main := await _spawn()
 	var book := GearCatalog.new()
 	book.prepare(_game(main))

@@ -1,0 +1,8 @@
+{
+	"weave": {"gold": 160, "materials": {"iron_scrap": 6, "element_shard": 1}},
+	"fourth": {"gold": 380, "materials": {"iron_scrap": 10, "element_shard": 3}},
+	"fifth": {"gold": 850, "materials": {"iron_scrap": 16, "element_shard": 5, "soul_essence": 1}},
+	"temper": {"gold": 120, "materials": {"iron_scrap": 2, "element_shard": 1}},
+	"extract": {"gold": 450, "materials": {"element_shard": 4, "soul_essence": 1}},
+	"infuse": {"gold": 680, "materials": {"element_shard": 6, "soul_essence": 1}}
+}

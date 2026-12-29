@@ -126,6 +126,8 @@ var buyback: Dictionary = {}
 var imprints: Dictionary = {}
 ## 本角色发现的白装符文之语，按首次发现次序保存，不直接提供属性。
 var words: Array[String] = []
+## 紫装秘纹按提取顺序逐枚保存。同款可重复，使用时只移走对应的一枚。
+var etchings: Array[Dictionary] = []
 
 func _init() -> void:
 	for t in ItemDB.tabs():
@@ -430,6 +432,33 @@ func apply_starter(kit: Dictionary) -> void:
 	changed.emit()
 
 # ---------------------------------------------------------------- 存档
+## 按来源散件的实际词条池和数值区间核验。不接受普通属性、额外标记或其他部位的秘纹。
+static func valid_etching(row: Variant) -> bool:
+	if not row is Dictionary or row.size() != 3 or not row.get("item") is String or not row.get("id") is String:
+		return false
+	var def := ItemDB.item(row.item)
+	if def == null or def.rarity != "rare" or not GearDB.variable(def):
+		return false
+	for entry: Dictionary in GearDB.affix_pool_for(def):
+		if entry.id == row.id and GearDB.mechanic(entry.stat):
+			var span := GearDB.roll_range(entry, def)
+			return ItemDB.whole_number(row.get("value"), span.x) and row.value <= span.y
+	return false
+
+## 逐行修复并复制。每次从 JSON 读入都把整数值归一为 int，坏行不影响前后两枚同款秘纹。
+static func parse_etchings(raw: Variant, errors := PackedStringArray()) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not raw is Array:
+		errors.append("紫装秘纹应为列表")
+		return out
+	for i in raw.size():
+		var row: Variant = raw[i]
+		if not valid_etching(row):
+			errors.append("第 %d 枚紫装秘纹无效，已丢弃" % (i + 1))
+			continue
+		out.append({"item":row.item, "id":row.id, "value":int(row.value)})
+	return out
+
 ## 存档里的那一段(SaveDB 的格式): 金币、物品栏的每一页、身上的装备、快捷栏、回购列表、物品栏开了几行。
 ## 物品格只记道具的 id 和个数, 装备自己的数据(强化 / 磨损 / 红字 / 随机词条, 不是默认值的)再带着(ItemStack.to_save), 空格是 null
 func to_save() -> Dictionary:
@@ -450,11 +479,14 @@ func to_save() -> Dictionary:
 		out.words = words.duplicate()
 	if not imprints.is_empty():
 		out.imprints = imprints.keys()
+	if not etchings.is_empty():
+		out.etchings = etchings.duplicate(true)
 	return out
 
 ## 把存档里的那一段套上来(SaveDB 已经校验过: 道具都在, 放的页 / 部位 / 类型都对, 锁着的格子里没有东西)。什么都不发:
 ## 开局套完了由 Player 统一刷新能力
 func apply_save(data: Dictionary) -> void:
+	etchings = parse_etchings(data.get("etchings", []))
 	words.clear()
 	for id: Variant in data.get("words", []):
 		if id is String and id in RuneWords.ids() and id not in words:

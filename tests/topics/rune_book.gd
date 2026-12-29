@@ -51,7 +51,7 @@ func _test_rune_save() -> void:
 	b.inscribe("thunder_strike","")
 	var clean := _clean_save(raw)
 	var wanted := {"thunder_strike":"twin","spark_bolt":"fan"}
-	_check(clean.version == 18 and clean.player.skills.get("runes",{}) == wanted,"RUNES: version 18 JSON preserves a detached skill snapshot")
+	_check(clean.version == 19 and clean.player.skills.get("runes",{}) == wanted,"RUNES: version 19 JSON preserves a detached skill snapshot")
 	b.apply_save(clean.player.skills)
 	_check(b.runes == wanted and b.slot_skill(0) == "thunder_strike","RUNES: applying a save replaces current choices")
 	b.inscribe("spark_bolt","haste")
@@ -59,7 +59,7 @@ func _test_rune_save() -> void:
 	raw.version = 11
 	var old := _clean_save(raw)
 	b.apply_save(old.player.skills)
-	_check(old.version == 18 and not old.player.skills.has("runes") and b.runes.is_empty() and b.rank("spark_bolt") == 1,"RUNES: earlier versions retain skills and start without runes")
+	_check(old.version == 19 and not old.player.skills.has("runes") and b.runes.is_empty() and b.rank("spark_bolt") == 1,"RUNES: earlier versions retain skills and start without runes")
 
 func _test_rune_repair() -> void:
 	var b := _rune_mage()

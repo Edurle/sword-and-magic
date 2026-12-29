@@ -21,6 +21,7 @@ extends CanvasLayer
 ##                   提示框里写这一步用不用券、身上有几张
 ##   分解(Disassemble): 物品栏装备页里能拆的装备, 一行一件, 右边写能拆出什么。左键拆成材料; 稀有及以上先弹确认框
 ##   转换(Reroll):    身上和物品栏里带随机词条的装备(任务 85, 怪物掉的才有), 一行一件, 右边是变换的花费(金币 + 材料)。
+##                   列表 Shift + 左键加工已开词条的蓝装(编织 / 精炼)、紫装(提炼 / 移植)。战斗方案引用的原件禁止提炼。
 ##                   点一件进入它的词条: 头一行是这一件(点它回到列表), 往下一条一行——点一下锁上 / 解开(锁着的变换的时候不换, 能锁几条有上限),
 ##                   最后是 Reroll 一行: 点一下没锁的每条换一条新的属性(DNF 赛丽亚那儿的"变换封印属性"), 花费照扣
 ##   刻印(Imprint): 选择身上或背包里的首领件，搭配同部位已收录的能力和条件。改刻、复原、消耗背包实物提取都须二次确认。
@@ -63,7 +64,7 @@ const STATUS_TIME := 2.5
 var game: Game = null:
 	set(value):
 		if game != value:
-			_socket_panel.close()
+			_close_workshops()
 		game = value
 		if game != null and is_node_ready():
 			_bind()
@@ -107,6 +108,7 @@ var _ticket: Button
 var use_ticket := true
 var _close: Button
 var _socket_panel := SocketPanel.new()
+var _affix_panel := AffixForgePanel.new()
 ## 确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板。开着的时候 _pending_kind 是要办的事, _pending 是东西在哪一格,
 ## _pending_stack 是写着的那一件(确认的时候格子里换了别的东西就不办)
 var _confirm: Control
@@ -234,6 +236,8 @@ func _ready() -> void:
 	# 与背包共用工坊逻辑。挂在本层最后，避免被商店窗口挡住。
 	add_child(_socket_panel)
 	_socket_panel.closed.connect(_sync_pin)
+	add_child(_affix_panel)
+	_affix_panel.closed.connect(_sync_pin)
 	if game != null:
 		_bind()
 
@@ -244,6 +248,8 @@ func _bind() -> void:
 		inv.changed.connect(_refresh)
 		inv.gold_changed.connect(_on_gold_changed)
 		inv.worn.connect(_refresh)
+	if not game.player.kits.changed.is_connected(_sync_affix_panel):
+		game.player.kits.changed.connect(_sync_affix_panel)
 
 func _process(delta: float) -> void:
 	if _status_time > 0.0:
@@ -272,7 +278,7 @@ func open(shop_id: String) -> void:
 	var def := ShopDB.shop(shop_id)
 	if def == null:
 		return
-	_socket_panel.close()
+	_close_workshops()
 	_bulk = false
 	shop = def
 	var tabs: Array[int] = []
@@ -298,7 +304,7 @@ func close() -> void:
 
 ## Game 关了商店: 它自己关的(界面调了 close)、走出了店员的范围、换地点、开大地图
 func closed_by_game() -> void:
-	_socket_panel.close()
+	_close_workshops()
 	shop = null
 	cancel_confirm()
 	_imprint.reset()
@@ -321,7 +327,7 @@ func panels() -> Array[Control]:
 ## 手里拿着物品在这个窗口上松开了(ItemUI 的拖动): 刻印页只选中，其他页卖给这家商店。稀有及以上先弹确认框(东西还在原来的格子里)。
 ## 返回 true = 这一下归商店管(手里的东西放下); 窗口没开 / pos 不在窗口里 / 确认框正开着返回 false
 func sell_held(ref: Inventory.Ref, pos: Vector2) -> bool:
-	if shop == null or not _window.visible or ref == null or _confirm.visible or _socket_panel.visible or not _window.get_global_rect().has_point(pos):
+	if shop == null or not _window.visible or ref == null or _modal_open() or not _window.get_global_rect().has_point(pos):
 		return false
 	if _tab == Tab.IMPRINT:
 		_imprint.pick(ref)
@@ -439,7 +445,7 @@ func _build_tabs(tabs: Array) -> void:
 		_tab_ids.append(int(t))
 
 func _select_tab(i: int) -> void:
-	if i == _tab or _confirm.visible or _socket_panel.visible:
+	if i == _tab or _modal_open():
 		return
 	if _sign != null or i == Tab.IMPRINT or _tab == Tab.IMPRINT:
 		_status_time = 0
@@ -458,7 +464,7 @@ func _on_gold_changed(_delta: int) -> void:
 ## 点了一行: 左键确认就成交(和 DNF 一样)
 func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 	var index := _rows.find(row_view)
-	if index < 0 or game == null or _confirm.visible or _socket_panel.visible:
+	if index < 0 or game == null or _modal_open():
 		return
 	var inv := game.player.inventory
 	match _tab:
@@ -493,7 +499,10 @@ func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 		Tab.DISASSEMBLE:
 			_disassemble(_targets[index])
 		Tab.REROLL:
-			_reroll_clicked(index)
+			if shift and _targets[index] is Inventory.Ref:
+				_work_affixes(_targets[index], row_view.stack)
+			else:
+				_reroll_clicked(index)
 
 # ---------------------------------------------------------------- 卖
 ## 卖 ref 这一格: 稀有及以上先弹确认框(东西还在原来的格子里, 确认了才卖), 其余直接卖。
@@ -516,10 +525,13 @@ func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
 		Inventory.Trade.CANNOT_SELL:
 			_flash(I18n.t("Not bought by shops"), UiKit.BAD)
 
+func _inventory_busy() -> bool:
+	return UiWindow.pinned() != null or (items != null and items.targeting() != null)
+
 ## Shift 只进加工。不可加工、手里还有物品或这行已经换件，都不能退回普通强化扣钱。
 func _work_base(ref: Inventory.Ref, piece: ItemStack) -> void:
 	var inv := game.player.inventory
-	if UiWindow.pinned() != null or (items != null and items.targeting() != null):
+	if _inventory_busy():
 		return
 	if inv.stack_at(ref) != piece or not WhiteSockets.can_open(piece):
 		_flash(I18n.t("Select common gear with sockets."), UiKit.BAD)
@@ -617,6 +629,37 @@ func _disassemble_now(ref: Inventory.Ref) -> void:
 			_flash(I18n.t("Not enough room in the inventory"), UiKit.BAD)
 
 # ---------------------------------------------------------------- 随机词条的转换(任务 85)
+func _affix_actions(piece: ItemStack) -> String:
+	return I18n.t("Weave / Refine" if piece.def.rarity == "uncommon" else "Extract / Transfer")
+
+## 战斗方案只认同一件装备。浏览时不补 uid，也不要求其余装备齐全或方案当前能用。
+func _kit_gear(piece: ItemStack) -> bool:
+	if piece == null or piece.uid.is_empty():
+		return false
+	for i in BattleKits.COUNT:
+		var gear: Dictionary = game.player.kits.entry(i).get("gear", {})
+		var pick: Dictionary = gear.get(piece.def.slot, {})
+		if pick.get("uid") == piece.uid and pick.get("id") == piece.def.id:
+			return true
+	return false
+
+func _work_affixes(ref: Inventory.Ref, piece: ItemStack) -> void:
+	if _inventory_busy():
+		return
+	var inv := game.player.inventory
+	if inv.stack_at(ref) != piece or not AffixForge.eligible(piece):
+		_flash(I18n.t("Choose blue or purple gear with affixes."), UiKit.BAD)
+		return
+	_hide_tooltip()
+	_affix_panel.open(inv, ref, game.player.class_id, _kit_gear(piece))
+	_sync_pin()
+
+func _sync_affix_panel() -> void:
+	if not _affix_panel.visible or game == null:
+		return
+	_affix_panel.protected_piece = _kit_gear(_affix_panel._piece)
+	_affix_panel.sync()
+
 ## 转换页里点了一行: 列表里点一件 = 进入它的词条; 进到某一件之后点头一行 = 回到列表, 点某一条 = 锁上 / 解开, 点最后那一行 = 转换
 func _reroll_clicked(index: int) -> void:
 	var target = _targets[index]
@@ -899,9 +942,16 @@ func _confirm_go() -> void:
 		ASK_SELL:
 			_sell_now(ref, stack)
 
+func _close_workshops() -> void:
+	_socket_panel.close()
+	_affix_panel.close()
+
+func _modal_open() -> bool:
+	return _confirm.visible or _socket_panel.visible or _affix_panel.visible
+
 ## 确认框或工坊开着的时候这个界面钉在最前面(它的压暗要盖住所有窗口, 别的窗口提不上去), 关了就解开。见 UiWindow.pin
 func _sync_pin() -> void:
-	UiWindow.pin(UiWindow.find("shop"), _confirm.visible or _socket_panel.visible)
+	UiWindow.pin(UiWindow.find("shop"), _modal_open())
 
 # ---------------------------------------------------------------- 刷新
 ## 刻印台比货单高。切页后按新内容收紧窗口；若玩家拖过，沿用玩家选择的贴角和偏移。
@@ -919,6 +969,7 @@ func _refresh() -> void:
 	if shop == null or not _window.visible or game == null:
 		return
 	_socket_panel.sync()
+	_sync_affix_panel()
 	_gold.text = "%s G" % I18n.num(game.player.inventory.gold)
 	if _sign != null:
 		_sign.choose(shop.id)
@@ -1098,9 +1149,12 @@ func _rebuild_rows() -> void:
 
 ## 加工和镶嵌共用同一层返回键，先于商店和背包处理。Shift 沿用鼠标事件带的修饰状态。只重绘报价，不重建滚动列表，也不向存档写入任何东西。
 func _input(event: InputEvent) -> void:
-	if _socket_panel.visible:
+	if _socket_panel.visible or _affix_panel.visible:
 		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory"):
-			_socket_panel.cancel()
+			if _affix_panel.visible:
+				_affix_panel.cancel()
+			else:
+				_socket_panel.cancel()
 			get_viewport().set_input_as_handled()
 		return
 	if _sign == null or not _window.visible or not event is InputEventWithModifiers:
@@ -1182,6 +1236,9 @@ func _prepare_row(row_view: GoodsRow) -> void:
 			offer.detail_tint = CounterTrim.AMBER if ItemDB.rarity_rank(item.rarity) >= ItemDB.RANK_RARE else CounterTrim.MUTED
 		Tab.REROLL:
 			offer.description = row_view.note
+			if _reroll_piece == null and AffixForge.eligible(stack):
+				offer.marker = _affix_actions(stack)
+				offer.marker_tint = ItemDB.rarity_color(item.rarity)
 			funds = _reroll_piece == null or row_view.service == "go"
 			if funds:
 				cost = GearDB.affix_reroll_cost(item)
@@ -1220,6 +1277,8 @@ func _receipt(row_view: GoodsRow = null) -> void:
 	var visible_rows := 7 if _tab == Tab.REROLL and _reroll_piece != null else CounterTrim.ROWS
 	if _rows.size() > visible_rows:
 		message += "     ·     " + I18n.t("Scroll for more")
+	if _tab == Tab.REROLL and _reroll_piece == null:
+		message += "     ·     " + I18n.t("Shift + click to craft blue or purple gear")
 	var color := CounterTrim.MUTED
 	if row_view != null and row_view.offer != null and row_view.offer.balance != "":
 		message = row_view.offer.balance
@@ -1268,7 +1327,7 @@ func _add_row(def: ItemDef, count: int, price: int, target: Variant, stack: Item
 	return row_view
 
 func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
-	if items == null or _confirm.visible or _socket_panel.visible:
+	if items == null or _modal_open():
 		return
 	_receipt(row_view if over else null)
 	if not over:
@@ -1292,6 +1351,8 @@ func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
 	var hint := _hint_for(_tab)
 	if _tab == Tab.ENHANCE and WhiteSockets.can_open(preview):
 		hint += "\n" + I18n.t("Shift + click: Base workshop")
+	if _tab == Tab.REROLL and _reroll_piece == null and AffixForge.eligible(preview):
+		hint += "\n" + I18n.f("Shift + click: %s", [_affix_actions(preview)])
 	items.show_item_tooltip(row_view.def, hint, _price_text(row_view), preview, extra, compare)
 
 ## 这一行在提示框的价钱那一行写什么: 买 = 单价, 卖 = 一个的卖价(和这一堆一共多少), 回购 = 整条的价钱,

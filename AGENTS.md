@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：922 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：938 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 1618 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 1638 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）11352 项、没装 11151 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）11494 项、没装 11293 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -52,6 +52,7 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 - **稀有镶材** `HeartDB` 从 `socket_hearts.json` 读材料加成、每章两个限定关卡与四档掉率。首领按副本、怪物和首领位核对后额外独立掉落。地图、材料说明与工坊复用此表。含稀有材料的完整孔序归入进阶页，沿用 v17 的材料、孔序与发现记录。
 - **装备底材** `BaseTraits` 按 `base_traits.json` 把白色散件和特性绑定，品质 90～110 调整强度。同词只取完好的最高品质，平手按装备栏顺序。`WordMotion` 只给改型段写一次性命中记录，`WordStrike` 从实际生效的词派发。`BaseProc` 按物品和词分别计冷却，`BaseAttack` 与 `BaseSupport` 处理追击和辅助收益。工坊、图鉴与战斗共用解析，沿用 v17。
 - **底材加工** `BaseForge` 按 `base_forge.json` 和实际目标品质逐点报价，确认时重新核验原件、孔序与费用。`ForgePreview` 只试算副本，背包和铁匠铺强化页共用 `BaseForgePanel`。v18 仅当封孔时保存 `socket_capacity`，未封孔的容量就是 `sockets` 的长度；封孔只能从最末空孔开始，封孔与恢复、原孔材料重排均免费。
+- **蓝紫装备加工** 铁匠铺转换页 Shift + 左键打开 `AffixForgePanel`。`AffixForge` 按 `affix_forge.json` 报价并在确认时重验。蓝装可定向换一条或追加至五条，新词取下限，单条精炼逐点计价且不越 T2。紫装只能从背包消耗无锁定、无强化增幅且未被战斗方案引用的完好散件提炼，按角色在 v19 的 `inventory.etchings` 保存每枚秘纹的来源、词条与数值。移植消耗一枚，按目标池、互斥和原值检查。
 - **存档** `SaveDB`：每样东西自己的 `to_save()` / `apply_save()`；尺度是"修到能玩"；结构变了 `VERSION` 加一、在 `_upgrade` 里写升级。
 
 ## 配置驱动

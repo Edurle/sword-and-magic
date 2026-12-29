@@ -184,7 +184,7 @@ func _test_grade_previous() -> void:
 	var ref := Inventory.Ref.bag("equipment",0)
 	var blue := inv.stack_at(ref)
 	var white: ItemStack = inv.equipped.weapon
-	_check(clean.version == 18 and SaveDB.errors.is_empty() and blue.legacy_roll and blue.quality == 106 and blue.affixes[0].value == 10 and blue.affixes[0].locked and blue.affixes[1].id == "art_edge", "TIERS: v15 preserves old special blue lines above the new ceiling")
+	_check(clean.version == 19 and SaveDB.errors.is_empty() and blue.legacy_roll and blue.quality == 106 and blue.affixes[0].value == 10 and blue.affixes[0].locked and blue.affixes[1].id == "art_edge", "TIERS: v15 preserves old special blue lines above the new ceiling")
 	_check(white.legacy_roll and white.affix_stats().hp == 28 and white.sockets.is_empty() and not WhiteSockets.can_open(white) and inv.equipped.top.sockets.size() == 3, "TIERS: v15 whites keep rolled lines or receive sockets, never both")
 	var original := inv.to_save()
 	_check(inv.reroll_affixes(ref).result == Inventory.Forge.CANNOT and inv.to_save() == original and GearDB.reroll_affixes(blue).changed == 0, "TIERS: a legacy piece cannot be silently replaced")

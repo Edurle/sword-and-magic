@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## 文件的结构(version 是格式版本):
 ##   装备另存 sockets（孔序）或 epic_roll（本体印记数值），legacy_roll 标记升级时保留的旧版词条。
-##   {"version": 18, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 19, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -20,6 +20,7 @@ extends RefCounted
 ##                          "jewels"?: {"progress":收集进度, "dust":星尘, "sockets":镶孔, "facets"?:普通珠宝的词缀与重铸状态}},
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
 ##               "inventory": {"gold": 150,
+##                             "etchings"?: [{"item": 来源紫装 id, "id": 机制词条 id, "value": 词条数值}],
 ##                             "imprints": [收录过的首领装备 id],  # 背包、穿戴和回购物品均可写 imprint_effect / imprint_trigger 来源 id
 ##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 额外数据有 "quality"（基础品质）/ "plus" / "durability" / "amplify" /
 ##                                    "affixes": [{"id": 词条, "value": 数值, "locked": true 锁着的那条才有}], ...]},
@@ -64,7 +65,8 @@ extends RefCounted
 ## 版本 16 保存白装孔序、史诗印记数值，封存旧版已经掷出的白蓝与史诗词条。
 ## 版本 17 角色物品栏可选 words（符文之语发现顺序），不直接保存加成。
 ## 版本 18 白装封孔时可选 socket_capacity，只记录未使用的末端空孔在内的总孔数。
-const VERSION := 18
+## 版本 19 物品栏可选 etchings，按顺序保存角色尚未使用的紫装秘纹。
+const VERSION := 19
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -231,10 +233,12 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
-	if from_version < 18 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
+	if from_version < 19 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
+		data.player.inventory.erase("etchings")
 		if from_version < 17:
 			data.player.inventory.erase("words")
-		_upgrade_gear(data.player.inventory, from_version)
+		if from_version < 18:
+			_upgrade_gear(data.player.inventory, from_version)
 	if from_version < 14:
 		data.erase("goals")
 	if from_version < 13 and data.get("player") is Dictionary:
@@ -469,6 +473,9 @@ static func _inventory(src: Dictionary) -> Dictionary:
 		words.append(id)
 	if not words.is_empty():
 		out.words = words
+	var etchings := Inventory.parse_etchings(src.get("etchings", []), errors)
+	if not etchings.is_empty():
+		out.etchings = etchings
 	var first := ItemDB.open_rows()
 	var expanded := _whole(src.get("expanded", first), "物品栏开了几行", first, Inventory.TAB_GRID.y, first)
 	var open := expanded * Inventory.TAB_GRID.x
