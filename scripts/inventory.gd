@@ -1,5 +1,6 @@
 class_name Inventory
 extends RefCounted
+## 同名代价词缀只取最大值。换装比较与战斗共用这一结果。
 ## 装备秘技叠加封顶后再比较属性，耐久耗尽的单件不参与。
 ## 兑换定向目标先核对角色、关卡、纹章和空格，扣款及写入物品后只发一次 changed。
 ## 铁匠铺刻印只从背包提取，改刻也允许已穿戴的首领装备。按实物身份校验并在同一角色内收录。
@@ -680,7 +681,10 @@ static func _sets_for(gear: Dictionary) -> Dictionary:
 
 static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
 	for key in add:
-		totals[key] = float(totals.get(key, 0.0)) + float(add[key])
+		if key in PactAffixes.KEYS:
+			totals[key] = maxf(float(totals.get(key, 0.0)), float(add[key]))
+		else:
+			totals[key] = float(totals.get(key, 0.0)) + float(add[key])
 
 ## 整理这一页: 可堆叠的同种物品并到一起, 然后按稀有度从高到低、再按名字, 从左上角排下去。
 ## 装备一件一格, 整件地挪(强化等级 / 耐久跟着这一格走); 同一种里强化高的排在前面

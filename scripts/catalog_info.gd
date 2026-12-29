@@ -56,6 +56,14 @@ static func affixes(def: ItemDef, tier: int, kind: String, job := "") -> Array[S
 	for entry: Dictionary in GearDB.affix_pool_for(def):
 		var bounds := GearDB.affix_range(entry, def.level)
 		var key := str(entry.stat)
+		if key in PactAffixes.KEYS:
+			var cost := PactText.line(key, "%d–%d" % [bounds.x, bounds.y])
+			if boosted:
+				var floor_value := bounds.y if tier >= 3 else ceili((bounds.x + bounds.y) * 0.5)
+				var span := str(bounds.y) if floor_value == bounds.y else "%d–%d" % [floor_value, bounds.y]
+				cost += " · " + I18n.f("First affix %s", [span + "%"])
+			special.append(I18n.t("Pact") + " · " + cost)
+			continue
 		var line := ArtText.label(key, job) + " " + _range_text(key, bounds.x, bounds.y)
 		if GearDB.variable(def):
 			line = GearDB.affix_side(entry) + "  ·  " + line

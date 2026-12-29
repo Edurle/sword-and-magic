@@ -87,6 +87,7 @@
 	},
 	"affix": {
 		"variable": {
+			"pacts": {"cooldown_pct": 35, "life_pct": 4, "slope_milli": 220},
 			"lines": {
 				"common": [80,20],
 				"uncommon": [30,70],
@@ -95,6 +96,8 @@
 				"legendary": [0,0,0,80,20]
 			},
 			"prefixes": {
+				"pact_steady": "Evenhanded",
+				"pact_slow": "Heavy-edged",
 				"art_finish": "Decisive",
 				"art_sweep": "Whirling",
 				"art_point": "Keen-eyed",
@@ -116,6 +119,8 @@
 				"ailment_resist": "Steadfast"
 			},
 			"suffixes": {
+				"pact_split": "of Splinters",
+				"pact_life": "of Lifeburn",
 				"art_crit": "of Pursuit",
 				"art_echo": "of Reprise",
 				"crit": "of Talons",
@@ -140,6 +145,10 @@
 				{"id": "art_finish", "stat": "art_finish", "min": 1, "max": 2, "weight": 2, "slots": ["weapon", "necklace", "bottom", "title"]},
 				{"id": "art_echo", "stat": "art_echo", "min": 27, "max": 48, "weight": 1.6, "slots": ["weapon", "magic_stone", "necklace", "shoes", "support"]},
 				{"id": "art_crit", "stat": "art_crit", "min": 24, "max": 46, "weight": 1.6, "slots": ["weapon", "ring", "bracelet", "earring", "title"]},
+				{"id": "pact_slow", "stat": "pact_slow", "min": 20, "max": 30, "weight": 1.6, "slots": ["weapon", "shoulder", "top", "title"]},
+				{"id": "pact_steady", "stat": "pact_steady", "min": 19, "max": 28, "weight": 1.6, "slots": ["weapon", "necklace", "bracelet", "bottom"]},
+				{"id": "pact_life", "stat": "pact_life", "min": 18, "max": 28, "weight": 1.6, "slots": ["weapon", "belt", "shoes", "ring", "support"]},
+				{"id": "pact_split", "stat": "pact_split", "min": 55, "max": 70, "weight": 1.6, "slots": ["weapon", "ring", "earring", "support", "magic_stone"]},
 				{"id": "steel_edge", "stat": "basic", "min": 3, "max": 9, "weight": 9, "slots": ["weapon", "ring", "bracelet"]},
 				{"id": "spellweave", "stat": "skill", "min": 2, "max": 5, "weight": 7, "slots": ["weapon", "support", "title"]},
 				{"id": "rend", "stat": "crit_dmg", "min": 3, "max": 9, "weight": 7, "slots": ["weapon", "ring", "necklace", "earring"]},

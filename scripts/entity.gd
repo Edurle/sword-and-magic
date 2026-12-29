@@ -1099,7 +1099,7 @@ func _dot_layer(def: AilmentDef, spec: Dictionary, source: Entity, time: float, 
 			float(source.ignore_magic if def.magic else source.ignore_attack))),
 		"tick": AilmentDB.interval(),
 	}
-	if can_crit and StarImpact.bloodstone(source).is_empty():
+	if can_crit and PactAffixes.allows_crit(source):
 		layer["crit"] = {"chance": source.magic_crit_rate if def.magic else source.crit_rate, "mult": source.crit_multiplier()}
 	return layer
 
@@ -1234,8 +1234,8 @@ func _dot_tick(kind: String, def: AilmentDef, a: Dictionary) -> void:
 		return
 	# 会暴击的持续伤害(任务 78: 判定段写了 dot_crit, 上的时候记下了攻方的暴击率和暴击伤害, 见 apply_ailment): 每一跳掷一次, 暴击率里扣掉自己此刻的暴击抗性;
 	# 暴击的一跳 = 每跳的伤害 x 记下的暴击伤害(至少 2)。没写开关的段没有这一块, 照旧每跳一样多、不暴击
-	# 即使换上蚀血石时已有能暴击的异常层，也不能在佩戴期间掷出暴击。
-	if a.has("crit") and StarImpact.bloodstone(a.source).is_empty() and randf() * 100.0 < crit_roll_chance(float((a["crit"] as Dictionary)["chance"]), crit_resist):
+	# 即使换上蚀血石或定心时已有能暴击的异常层，也不能在佩戴期间掷出暴击。
+	if a.has("crit") and PactAffixes.allows_crit(a.source) and randf() * 100.0 < crit_roll_chance(float((a["crit"] as Dictionary)["chance"]), crit_resist):
 		damage = maxi(2, roundi(float(damage) * float((a["crit"] as Dictionary)["mult"])))
 	_take_ailment_damage(kind, def, a, damage)
 
@@ -1378,6 +1378,7 @@ func hit_chance(target: Entity) -> float:
 func _suppression_against(_target: Entity) -> float:
 	return 0.0
 
+## 定心禁用直击和持续伤害暴击，普通与技能直击在目标减伤前取得稳定加成。
 ## hitbox 这一下的暴击率(%): 魔法伤害看魔法暴击率, 别的看物理暴击率。掷骰在 BattleSpace._resolve_hits
 func crit_chance(hitbox: Hitbox) -> float:
 	return magic_crit_rate if hitbox.def.magic else crit_rate
@@ -1425,7 +1426,7 @@ func _can_finish(hitbox: Hitbox, pierce: bool) -> bool:
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点); 伤害减免也一样(最多减到配置的上限, 不到 100%)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var damage := _hit_damage(hitbox, _can_finish(hitbox, false))
-	return _critical_damage(hitbox,damage) if crit and StarImpact.bloodstone(hitbox.attacker).is_empty() else damage
+	return _critical_damage(hitbox,damage) if crit and PactAffixes.allows_crit(hitbox.attacker) else damage
 
 func _critical_damage(hitbox: Hitbox, base: int) -> int:
 	return maxi(2, roundi(float(base) * hitbox.attacker.crit_multiplier())) if base > 0 else 0
@@ -1452,6 +1453,7 @@ func _hit_damage(hitbox: Hitbox, finish: bool) -> int:
 	# 目标身上的破绽只加给下一次直接命中。与同一段的其他受击者分开。
 	if hitbox.counters.has(self) and hitbox.counters[self].bonus > 0:
 		damage = maxi(1,roundi(damage*(1.0+hitbox.counters[self].bonus/100.0)))
+	damage = PactAffixes.direct(hitbox, damage)
 	# 伤害减免(任务 79): 自己的减免乘上去, 在背击 / 浮空的后面、暴击的前面(减免 0 的时候乘数是 1, 数不变)
 	return reduce_damage(damage)
 
@@ -1474,7 +1476,7 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	var damage := _hit_damage(hitbox, finish)
 	var stone := StarImpact.bloodstone(attacker)
 	var wounded := false
-	if crit and stone.is_empty():
+	if crit and stone.is_empty() and PactAffixes.steady(attacker) == 0:
 		var critical := _critical_damage(hitbox,damage)
 		if attacker is Player and self is Monster:
 			wounded = StarImpact.wound(attacker,self,def,damage,critical-damage,pierce)

@@ -3,6 +3,8 @@ extends RefCounted
 ## 秘技文案按查看者职业生成。比较栏显示封顶后的差值，物品行始终显示该件的原始数值。
 
 static func label(key: String, job: String) -> String:
+	if key == "pact_split":
+		return I18n.t("Scatter · per shot")
 	var id := ArtAffixes.target(key, job)
 	var skill := SkillDB.skill(id) if id != "" else null
 	if skill == null:
@@ -52,6 +54,9 @@ static func search_terms(def: ItemDef, job: String) -> String:
 	var terms := PackedStringArray()
 	for entry in GearDB.affix_pool_for(def):
 		var key: String = entry.stat
+		if key in PactAffixes.KEYS:
+			terms.append(PactText.search(key))
+			continue
 		if not ArtAffixes.special(key):
 			continue
 		terms.append(label(key, job))

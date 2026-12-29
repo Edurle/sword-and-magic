@@ -666,7 +666,10 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 			if bool(line.get("locked", false)):
 				text += "  ·  " + I18n.t("locked")
 			var tint_line := UiKit.AFFIX
-			if ArtAffixes.special(str(GearDB.affix_entry(line.id).get("stat", ""))):
+			var key := str(GearDB.affix_entry(line.id).get("stat", ""))
+			if key in PactAffixes.KEYS:
+				tint_line = PactText.TINT
+			elif ArtAffixes.special(key):
 				tint_line = Color("d6b2ff")
 			UiKit.label(text, UiKit.KEY if perfect else tint_line, font_size, _tt_affix)
 	# 强化的加成 / 耐久 / 套装: 装备才有。增幅的装备(打了红字, 任务 84)写 Amplify: 强化的加成 + 红字(这一行是红的, 同 DNF 的红字装备); 刚打了红字还没增幅的只写红字是哪一种
@@ -747,6 +750,11 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 			note.custom_minimum_size.x = 314
 			note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_tt_extra.show()
+	for line in PactText.notes(stack, player):
+		var info := UiKit.label(line, PactText.TINT, 12, _tt_extra)
+		info.custom_minimum_size.x = 314
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_tt_extra.show()
 	for line in ArtText.notes(stack, player):
 		var info := UiKit.label(line, Color("d6b2ff"), 12, _tt_extra)
 		info.custom_minimum_size.x = 314
@@ -830,7 +838,10 @@ func _compare_gear(stack: ItemStack) -> void:
 		var change: float = diff[key]
 		var name_label := UiKit.label(ArtText.label(key, player.class_id if player != null else ""), WardrobeTrim.TEXT, 13, _compare_rows)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var value := UiKit.label(ItemDB.format_stat(key, change), UiKit.GOOD if change > 0 else UiKit.BAD, 14, _compare_rows)
+		var shown := ItemDB.format_stat(key, change)
+		if key == "pact_split":
+			shown = PactText.split_change(int(inventory.stat_totals().get(key,0)), int(change))
+		var value := UiKit.label(shown, UiKit.GOOD if change > 0 else UiKit.BAD, 14, _compare_rows)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	# 比较套装战技时替换同一部位，只显示真正会变更的两条规则。
 	if player != null and (not stack.def.technique.is_empty() or (before != null and not before.def.technique.is_empty())):

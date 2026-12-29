@@ -5,6 +5,7 @@ extends Entity
 ##
 ## 训练场比较用 resource_paid 逐笔记录主动扣款，不把回复、受击或自然衰减混进费用。
 ## 星盘特殊星改变结算。血契只替换改型技能的 MP，露华承接直接治疗的溢出，随行只调整配置内持续区域。
+## 沉锋和舍命只增强手动施放的攻击技能，舍命在扣款前与血契一起检查生命。
 ## 装备技能加级在起手时计入判定和施放事件，MP 与职业资源仍按技能书的学习等级扣除。
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
 ## 攻速 / 施放速度(和 DNF 一样): 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度——动作的时间轴按它压缩、动画跟着快;
@@ -540,6 +541,9 @@ func _refresh_stats() -> void:
 	# 伤害减免(任务 79)也只有加成: 各处的 dmg_reduce 合起来, 可以是负的(受到的伤害增加), 上限在 Entity.taken_scale 里夹
 	crit_rate = CharacterDB.base_crit() + float(s.get("crit", 0.0))
 	magic_crit_rate = CharacterDB.base_crit(true) + float(s.get("mcrit", 0.0))
+	if PactAffixes.steady(self) > 0:
+		crit_rate = 0.0
+		magic_crit_rate = 0.0
 	crit_damage = float(s.get("crit_dmg", 0.0))
 	crit_resist = float(s.get("crit_resist", 0.0))
 	damage_reduction = float(s.get("dmg_reduce", 0.0))
@@ -689,6 +693,10 @@ func combat_level() -> int:
 ## 等级压制(和 DNF 一样, 越级打怪容易 Miss): 打的怪比人物高出的等级要扣命中率, 扣多少在配置里(CharacterDB.hit_suppression)
 func _suppression_against(target: Entity) -> float:
 	return CharacterDB.hit_suppression(target.combat_level() - combat_level())
+
+## 追击与回响自行构造动作，沿用未附加代价的基础倍率。
+func cast_damage_scale(def: SkillDef) -> float:
+	return skill_damage_scale(def.id) * (1.0 + PactAffixes.skill_bonus(stat_bonuses,def) / 100.0)
 
 ## 技能伤害的倍率(剑术大师之类的加成); 给了 skill_id 的, 再乘上特性里强化这个技能的加成(TraitBook.reinforce: 每一级多百分之几)
 func skill_damage_scale(skill_id := "") -> float:
@@ -894,7 +902,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var cost := mp_cost(def)
 	var life := hp_cost(def)
 	if life > 0 and hp <= life:
-		skill_failed.emit(def,I18n.f("Blood pact needs more than %d HP",[life]))
+		if PactAffixes.life(stat_bonuses,def,max_hp) > 0:
+			skill_failed.emit(def,I18n.f("Lifeburn needs more than %d HP",[life]))
+		else:
+			skill_failed.emit(def,I18n.f("Blood pact needs more than %d HP",[life]))
 		return false
 	if mp < float(cost):
 		skill_failed.emit(def, I18n.t("Not enough MP"))
@@ -947,7 +958,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var forsaken := false
 	var spent := 0
 	if def.type == SkillDef.Type.ATTACK:
-		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed, mix, is_bloodthirsty())
+		motion = SkillDB.attack(def, rank, cast_damage_scale(def), speed, mix, is_bloodthirsty())
 		arts.apply(motion, is_bloodthirsty())
 		if def.spend_sigil:
 			var element := draw_sigil(def)
@@ -988,6 +999,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 				SteamRelics.cast(self,def,motion,heat_before)
 		if form != "" and not StarMotion.rules().is_empty():
 			GemImpact.apply(motion,stars.bond())
+		PactSplit.apply(self, motion)
 		WeaponRunes.mark(motion,rule,special_cost)
 		AffixStrike.arm(self, motion)
 	else:
@@ -1756,7 +1768,8 @@ func mp_cost(def: SkillDef, rune_override := "@") -> int:
 	return 0 if _paid_in_blood(def.id) else mana_price(def,rune_override)
 
 func hp_cost(def: SkillDef, rune_override := "@") -> int:
-	return ceili(mana_price(def,rune_override)*stars.rule("blood").percent/100.0) if _paid_in_blood(def.id) else 0
+	var blood := ceili(mana_price(def,rune_override)*stars.rule("blood").percent/100.0) if _paid_in_blood(def.id) else 0
+	return blood + PactAffixes.life(stat_bonuses,def,max_hp)
 
 func can_pay(def: SkillDef) -> bool:
 	return hp > hp_cost(def) and mp >= float(mp_cost(def))

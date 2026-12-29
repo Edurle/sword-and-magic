@@ -88,6 +88,8 @@ static var _disassemble: Dictionary = {}       ## 稀有度 id -> [{"id", "min",
 ##   _affix_repeat     一件装备上同一种属性能不能出几条
 ##   _affix_gold / _affix_materials / _affix_rarity   变换的花费(写法同强化的花费, 没有 per_plus)
 ##   _affix_locks      稀有度 id -> 最多锁几条(没写的稀有度 = 条数 - 1)
+## 代价配置无效时停用整组，避免给玩家发放不需要付出代价的加成。
+static var _pacts: Dictionary = {}
 static var _variation := VariableAffixes.new()
 static var _affix_count: Dictionary = {}
 static var _affix_pool: Array[Dictionary] = []
@@ -134,6 +136,7 @@ static func _reset() -> void:
 	_tickets.clear()
 	_disassemble.clear()
 	_variation = VariableAffixes.new()
+	_pacts.clear()
 	_affix_count.clear()
 	_affix_pool.clear()
 	_affix_repeat = false
@@ -559,8 +562,10 @@ static func _parse_variable(data: Variant) -> void:
 	if not data is Dictionary:
 		_fail("affix.variable 必须是一个对象")
 		return
-	_check_keys(data, ["lines", "prefixes", "suffixes", "pool"], "affix.variable")
+	_check_keys(data, ["lines", "prefixes", "suffixes", "pool", "pacts"], "affix.variable")
 	_variation.parse(data, _fail)
+	if data.has("pacts"):
+		_pacts = PactAffixes.parse(data.pacts, _fail)
 	if not data.get("pool", []) is Array:
 		_fail("affix.variable.pool 必须是数组")
 		return
@@ -568,6 +573,11 @@ static func _parse_variable(data: Variant) -> void:
 		var before := _affix_pool.size()
 		_parse_affix_entry(entry)
 		if _affix_pool.size() > before:
+			var row := _affix_pool.back() as Dictionary
+			if row.stat in PactAffixes.KEYS and (_pacts.is_empty() or row.per_level != 0 or row.max >= 100):
+				_fail("%s 需要有效的代价配置，固定区间上限须小于 100" % row.id)
+				_affix_pool.pop_back()
+				continue
 			_affix_pool.back()["variable_only"] = true
 	for entry in _affix_pool:
 		if not _variation.prefixes.has(entry.stat) and not _variation.suffixes.has(entry.stat):
@@ -791,6 +801,10 @@ static func affix_count(rarity: String) -> int:
 	return int(_affix_count.get(rarity, 0))
 
 ## 基础品质和前后缀只用于散件。史诗与套装沿用计数表、普通词条池和原生属性。
+static func pact_rule(key: String) -> int:
+	ensure_loaded()
+	return int(_pacts.get(key, 0))
+
 static func variable(def: ItemDef) -> bool:
 	ensure_loaded()
 	return _variation.accepts(def)
@@ -844,6 +858,8 @@ static func affix_caption(line: Dictionary, def: ItemDef, job := "") -> String:
 		return text
 	var e := affix_entry(str(line.id))
 	var bounds := affix_range(e, def.level)
+	if e.stat in PactAffixes.KEYS:
+		return "%s  [%d–%d]" % [text, bounds.x, bounds.y]
 	var tag := I18n.t("Rare technique") if ArtAffixes.special(e.stat) else affix_side(e)
 	return "%s · %s  [%s–%s]" % [tag, text, I18n.num(bounds.x), I18n.num(bounds.y)]
 
@@ -939,6 +955,8 @@ static func affix_line_text(line: Dictionary, job := "") -> String:
 	var e := affix_entry(str(line.get("id", "")))
 	if e.is_empty():
 		return ""
+	if e.stat in PactAffixes.KEYS:
+		return PactText.line(e.stat, I18n.num(int(line.get("value", 0))))
 	return "%s %s" % [ArtText.label(e.stat, job), ArtText.value(e.stat, int(line.get("value", 0)))]
 
 ## 存档里一件装备的词条整理成信得过的(SaveDB 用), 返回 [{"id", "value", "locked"}]:
@@ -1004,6 +1022,8 @@ static func fix_affixes(def: ItemDef, raw: Variant, where: String, fail: Callabl
 ## 避不开的时候让步: 先只避开别的行, 再什么都不避。这一件能用的词条一条都没有返回空字典
 static func _draw_affix(def: ItemDef, taken: Dictionary, avoid: String, rng: RandomNumberGenerator) -> Dictionary:
 	var pool := affix_pool_for(def)
+	if variable(def) and not taken.is_empty():
+		pool = pool.filter(func(row: Dictionary) -> bool: return not PactAffixes.conflicts(row.stat, taken))
 	if pool.is_empty():
 		return {}
 	var candidates: Array[Dictionary] = []

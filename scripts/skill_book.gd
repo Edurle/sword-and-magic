@@ -4,6 +4,7 @@ extends RefCounted
 ## 由 Player 持有一份; 界面(SkillUI)读它、调用这里的方法, Player 按被动技能刷新能力、施放技能。
 ##
 ## 规则(和 DNF 一样):
+##   - 沉锋在冷却缩减、符文与逆时砂结算后增加本次冷却，不放大逆时砂的读条。
 ##   - 装备临时提高已学攻击技能的实战等级，允许超过学习上限。等级要求、学习、资源费用和保存始终用原等级。
 ##   - 学技能花 SP: 职业对(技能写了 class 的, 人物的职业链上有那一档才学得了; 要消耗特殊能力的, 职业还得有特殊能力条——没有的看不到、学不了)、
 ##     人物等级够、前置技能都学到了要求的等级、SP 够, 一级一级地学
@@ -402,17 +403,18 @@ func timing(def: SkillDef, preview: StarBook = null, rune_override: String = "@"
 		var percent := int(RuneDB.rule(rune).get("cooldown",100))
 		base = maxf(floor_time,base*percent/100.0)
 	var chart := stars if preview == null else preview
-	if chart == null or base <= 0.0 or chart.form_for(def.id) == "":
-		return {"cooldown":base,"charge":0.0}
-	var rule := chart.legend("hour")
-	if rule.is_empty():
-		return {"cooldown":base,"charge":0.0}
-	var saved := minf(base*rule.percent/100.0,maxf(0.0,base-floor_time))
-	var charge := minf(rule.limit_ms/1000.0,saved*rule.ratio/100.0)
-	return {"cooldown":base-saved,"charge":charge}
+	var saved := 0.0
+	var charge := 0.0
+	if chart != null and base > 0.0 and chart.form_for(def.id) != "":
+		var rule := chart.legend("hour")
+		if not rule.is_empty():
+			saved = minf(base*rule.percent/100.0,maxf(0.0,base-floor_time))
+			charge = minf(rule.limit_ms/1000.0,saved*rule.ratio/100.0)
+	var penalty := 1.0 + PactAffixes.slow(stat_bonuses,def) / 100.0
+	return {"cooldown":(base-saved)*penalty,"charge":charge}
 
 func cooldown_time(def: SkillDef) -> float:
-	if not runes.has(def.id) and (stars == null or stars.jewels.sockets.is_empty()):
+	if not stat_bonuses.has("pact_slow") and not runes.has(def.id) and (stars == null or stars.jewels.sockets.is_empty()):
 		return def.cooldown * cooldown_scale
 	return timing(def).cooldown
 

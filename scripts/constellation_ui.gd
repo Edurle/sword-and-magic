@@ -377,7 +377,7 @@ func _form_info(form: String, active: bool, price: int, projected: StarBook) -> 
 	_tip = I18n.t("Original ailments and roots take priority.") if _plan.has("afflict") else I18n.t("Attack ratios before defense. Resource costs stay the same.")
 
 	if not book.rule("blood").is_empty():
-		_tip = I18n.f("Cost with Blood pact  ·  %d HP",[ceili(p.mana_price(def)*book.rule("blood").percent/100.0)])
+		_tip = I18n.f("Cost with Blood pact  ·  %d HP",[ceili(p.mana_price(def)*book.rule("blood").percent/100.0) + PactAffixes.life(p.stat_bonuses,def,p.max_hp)])
 
 ## 展示实际职业能用的技能与当前属性的换算，不为预览触发任何装备效果。
 func _special_info(star: Dictionary, rule: Dictionary) -> void:

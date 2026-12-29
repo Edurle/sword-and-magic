@@ -762,7 +762,8 @@ func _on_ward_spent(amount: int, boost: int) -> void:
 	FloatingText.spawn(fx_layer,game.player.global_position+Vector2(0,-182),line,Color("ffca79"),18)
 
 func _on_star_paid(amount: int) -> void:
-	FloatingText.spawn(fx_layer,game.player.global_position+Vector2(0,-102),I18n.f("Pact  −%d HP",[amount]),UiKit.BAD,16)
+	var text := "−%d HP" % amount if game.player.stat_bonuses.has("pact_life") else I18n.f("Pact  −%d HP",[amount])
+	FloatingText.spawn(fx_layer,game.player.global_position+Vector2(0,-102),text,UiKit.BAD,16)
 
 func _on_star_guarded(amount: int) -> void:
 	FloatingText.spawn(fx_layer,game.player.global_position+Vector2(0,-142),I18n.f("Guard  +%d",[amount]),UiKit.MP_COLOR,16)

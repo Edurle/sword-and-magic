@@ -8,7 +8,7 @@ extends Node
 ##             任务 64: 老规则"同一个纵深格 + 判定框和包围盒相交"是它的简化); 死了 / 无敌的(起身期间)目标打不到
 ##   命中 / 暴击(和 DNF 一样): 碰到了还要掷命中率(100 + 攻方命中率 - 目标回避率 - 等级压制, 见 Entity.hit_chance), 没掷过就是 Miss:
 ##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起(物理 / 魔法伤害都会暴击);
-##             目标的暴击抗性从暴击率里扣(任务 78, Entity.crit_roll_chance)。蚀血石最后禁用暴击，连灼烧加成也不能绕过。
+##             目标的暴击抗性从暴击率里扣(任务 78, Entity.crit_roll_chance)。蚀血石与定心最后禁用暴击，连灼烧加成也不能绕过。
 ##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 带属性的再乘属强, 打中了背对着自己的 / 空中的目标再乘背击 / 浮空的加成(任务 78, Hitbox.bonus_mult),
 ##             暴击最后乘暴击伤害(暴击的乘数是最后一步; Hitbox.damage / Entity.damage_taken);
 ##             目标带着对得上的护盾时先从盾值里扣、扣完的部分才掉 HP(Entity._absorb, 任务 54), hit_landed 的 damage 是实际掉的 HP
@@ -461,7 +461,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			if innate and target.has_ailment(CharacterDB.BURN_ID):
 				crit_chance += CharacterDB.burn_crit()
 			crit_chance = Entity.crit_roll_chance(crit_chance, target.crit_resist)
-			var crit := randf() * 100.0 < crit_chance and StarImpact.bloodstone(attacker).is_empty()
+			var crit := randf() * 100.0 < crit_chance and PactAffixes.allows_crit(attacker)
 			if crit:
 				hitbox.crits[target] = true
 			if freeze:

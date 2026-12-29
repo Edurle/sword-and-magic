@@ -35,6 +35,8 @@ static func sample(p: Player, def: SkillDef, id: String) -> Dictionary:
 	var times := p.skills.timing(def,p.stars,id)
 	var life := p.hp_cost(def,id)
 	var paid := "%d HP" % life if life else "%d MP" % p.mp_cost(def,id)
+	if life > 0 and p.mp_cost(def,id) > 0:
+		paid += " + %d MP" % p.mp_cost(def,id)
 	var area := motion.ground_area()
 	var timing := I18n.f("%s s",[I18n.num(times.cooldown,2)])
 	if times.charge > 0.0:

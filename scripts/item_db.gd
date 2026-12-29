@@ -96,7 +96,12 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 ## 两种合起来最多缩掉 combat.cooldown.max_reduction%(配置里 70); 减益写负的让冷却变长(见 SkillBook.cooldown_scale_of)。只管技能, 消耗品自己的冷却不吃
 ## rush_lift 至 rush_distance 是装备战斗词条，由 GearArts 从完好装备总值读取。
 ## art_ 开头的秘技按职业链绑定攻击技能，由 ArtAffixes 限制装备总加成。
+## pact_ 开头的散件只取同类最高值，散射数值为每发保留的威力。其余三项为伤害加成。
 const STAT_INFO := {
+	"pact_slow": {"name": "Heavy Edge", "kind": "pct"},
+	"pact_steady": {"name": "Evenhanded", "kind": "pct"},
+	"pact_life": {"name": "Lifeburn", "kind": "pct"},
+	"pact_split": {"name": "Scatter", "kind": "pct"},
 	"art_edge": {"name": "Signature rank", "kind": "int"},
 	"art_point": {"name": "Follow-up rank", "kind": "int"},
 	"art_sweep": {"name": "Flurry rank", "kind": "int"},

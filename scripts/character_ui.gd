@@ -120,8 +120,9 @@ func _refresh_window() -> void:
 	_set_row("hp_regen", _per_min(player.hp_regen), int(roundf(float(b.get("hp_regen", 0.0)))))
 	_set_row("mp_regen", _per_min(player.mp_regen), int(roundf(float(b.get("mp_regen", 0.0)))))
 	# 暴击率 / 命中率 / 回避率: 总数, 括号里是装备 / 技能给的加成(同四维); 暴击伤害 = 配置的基数 + 加成
-	_set_row("crit", _pct(player.crit_rate), int(roundf(float(b.get("crit", 0.0)))))
-	_set_row("mcrit", _pct(player.magic_crit_rate), int(roundf(float(b.get("mcrit", 0.0)))))
+	var sealed := PactAffixes.steady(player) > 0
+	_set_row("crit", _pct(player.crit_rate), 0 if sealed else int(roundf(float(b.get("crit", 0.0)))))
+	_set_row("mcrit", _pct(player.magic_crit_rate), 0 if sealed else int(roundf(float(b.get("mcrit", 0.0)))))
 	_set_row("crit_dmg", _pct(CharacterDB.crit_damage() + player.crit_damage), int(roundf(float(b.get("crit_dmg", 0.0)))))
 	_set_row("hit", _pct(player.accuracy), int(roundf(float(b.get("hit", 0.0)))))
 	_set_row("evasion", _pct(player.evasion), int(roundf(float(b.get("evasion", 0.0)))))

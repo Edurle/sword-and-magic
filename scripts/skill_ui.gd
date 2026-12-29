@@ -606,6 +606,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 			var percent := ArtAffixes.power(book.stat_bonuses, key)
 			if percent > 0 and ArtAffixes.target(key, player.class_id) == def.id:
 				var text := I18n.f("After %s s · %d%% power", [I18n.num(ArtAffixes.delay(), 2), percent]) if key == "art_echo" else I18n.f("%s s CD · %d%% power", [I18n.num(ArtAffixes.cooldown()), percent])
+				if key == "art_crit" and PactAffixes.steady(player) > 0:
+					_row(ItemDB.stat_name(key), I18n.t("Blocked by Evenhanded"), UiKit.BAD)
+					continue
 				_row(ItemDB.stat_name(key), text, Color("d6b2ff"))
 	var form := SkillDB.weave(def, player.sigil_mix()) if player.burst_ready(def) else {}
 	if not form.is_empty():
@@ -615,6 +618,8 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if preview:
 		for line in SkillDB.value_lines(def, rank, form, effective - rank):
 			_row(line["label"], line["text"], UiKit.GOOD)
+		if rank > 0 and def.type == SkillDef.Type.ATTACK:
+			_pact_rows(def)
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
 		_row(I18n.t("Based on"), I18n.t("Magic attack") if def.magic else I18n.t("Attack power"), UiKit.TEXT)
@@ -634,15 +639,17 @@ func _show_tooltip(view: SkillSlot) -> void:
 		if def.range_tier != "" and SkillDB.range_name(def.range_tier) != "":
 			_row(I18n.t("Range"), I18n.t(SkillDB.range_name(def.range_tier)), UiKit.TEXT)
 		if def.type != SkillDef.Type.PASSIVE:
-			if def.mp.at(now) > 0.0:
-				# MP 的消耗: 身上有魔法纹章的(见 Player.mp_cost), 每一枚让它贵一点——写现在要多少, 加价了多少写在括号里(红字)
-				var cost := player.mp_cost(def)
-				var life := player.hp_cost(def)
-				if life > 0:
-					_row(I18n.t("Blood pact"),"%d HP" % life, UiKit.BAD if player.hp <= life else UiKit.KEY)
-				else:
-					var extra := cost - int(def.mp.at(now))
-					_row("MP", "%d" % cost if extra <= 0 else "%d  (+%d)" % [cost, extra], UiKit.TEXT if extra <= 0 else UiKit.BAD)
+			# 舍命在原有资源之外扣除生命；血契只替代魔力，两个来源合计展示。
+			var cost := player.mp_cost(def)
+			var life := player.hp_cost(def)
+			if life > 0:
+				var label := I18n.t("Blood pact")
+				if PactAffixes.life(player.stat_bonuses,def,player.max_hp) > 0:
+					label = I18n.t("Blood pact + Lifeburn") if player._paid_in_blood(def.id) else ItemDB.stat_name("pact_life")
+				_row(label,"%d HP" % life, UiKit.BAD if player.hp <= life else UiKit.KEY)
+			if cost > 0:
+				var extra := cost - int(def.mp.at(now))
+				_row("MP", "%d" % cost if extra <= 0 else "%d  (+%d)" % [cost, extra], UiKit.TEXT if extra <= 0 else UiKit.BAD)
 			# 特殊能力的消耗: 标签写这种特殊能力的名字(跟着语言换)
 			if player.special_cost_for(def,now) > 0:
 				var gauge := player.special_gauge()
@@ -849,6 +856,32 @@ func _hint_for(view: SkillSlot) -> String:
 
 static func _drive_number(amount: float) -> String:
 	return I18n.num(amount, 0 if is_equal_approx(amount, roundf(amount)) else 1)
+
+## 技能树保留基础等级的成长值，另列改型后的施放倍率。三路并非单体三次命中。
+func _pact_rows(def: SkillDef) -> void:
+	var stats := player.stat_bonuses
+	var bonus := PactAffixes.skill_bonus(stats,def)
+	if bonus > 0:
+		var names := PackedStringArray()
+		if PactAffixes.slow(stats,def) > 0:
+			names.append(ItemDB.stat_name("pact_slow"))
+		if PactAffixes.life(stats,def,player.max_hp) > 0:
+			names.append(ItemDB.stat_name("pact_life"))
+		_row(" + ".join(names), "+%d%%" % bonus, PactText.TINT)
+	var scatter := PactSplit.preview(player,def)
+	if scatter != "":
+		var key := "pact_split"
+		_row(ItemDB.stat_name(key), PactText.effect(key, I18n.num(stats[key])), PactText.TINT)
+		_row(I18n.t("Cast power"), scatter, UiKit.KEY)
+	elif bonus > 0:
+		var plan := StarText.project(player,def,player.stars.form_for(def.id),player.stars.mods(stats))
+		_row(I18n.t("Cast power"), StarText.hits(plan.motion), UiKit.KEY)
+	if PactAffixes.steady(player) > 0:
+		for hit: Dictionary in def.hits:
+			if hit.kind in [AttackDef.Kind.MELEE,AttackDef.Kind.SHOT]:
+				var key := "pact_steady"
+				_row(ItemDB.stat_name(key), PactText.effect(key, I18n.num(stats[key])), PactText.TINT)
+				break
 
 func _row(label: String, text: String, color: Color) -> void:
 	UiKit.label(label, UiKit.HINT, 13, _tt_rows)
