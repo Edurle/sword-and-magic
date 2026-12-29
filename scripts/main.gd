@@ -161,6 +161,7 @@ func _ready() -> void:
 	game.player.weakness_ended.connect(_on_weakness_ended)
 	game.player.lifestealed.connect(_on_lifestealed)
 	game.player.ward_spent.connect(_on_ward_spent)
+	game.player.relic_triggered.connect(_on_relic)
 	game.player.star_paid.connect(_on_star_paid)
 	game.player.star_guarded.connect(_on_star_guarded)
 	game.player.countered.connect(_on_countered)
@@ -745,6 +746,10 @@ func _on_weakness_ended() -> void:
 ## 渴战中打中一下、吸回了血(见 Player._drink): 人物头顶飘回了多少 HP, 回血的绿、字小一号(每一下都有, 别太抢眼)。
 ## 比别的报信低一行: 把条打满之后紧接着的那几下, "Bloodthirst" 还在头顶飘着, 一样高会叠成一团。
 ## "+N HP" 和消耗品的一样不用翻译
+func _on_relic(id: String) -> void:
+	var origin := game.player.global_position+Vector2(-game.player.facing*82,-142)
+	FloatingText.spawn(fx_layer,origin,JewelDB.title(id),JewelDB.tone(id),17).ribbon = true
+
 func _on_ward_spent(amount: int, boost: int) -> void:
 	var line := I18n.f("Shield −%d   Heavy +%d%%",[amount,boost])
 	FloatingText.spawn(fx_layer,game.player.global_position+Vector2(0,-182),line,Color("ffca79"),18)

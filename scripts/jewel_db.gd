@@ -89,12 +89,12 @@ static func amount(tier: int) -> int:
 
 static func title(id: String) -> String:
 	ensure_loaded()
-	var entry: Dictionary = catalog.get(id,LegendDB.catalog.get(id,{}))
+	var entry: Dictionary = catalog.get(id,LegendDB.entry(id))
 	return I18n.t(entry.get("name",""))
 
 static func tone(id: String) -> Color:
 	ensure_loaded()
-	var entry: Dictionary = catalog.get(id,LegendDB.catalog.get(id,{}))
+	var entry: Dictionary = catalog.get(id,LegendDB.entry(id))
 	return Color(entry.get("color","ffffff"))
 
 static func socket_of(id: String) -> String:

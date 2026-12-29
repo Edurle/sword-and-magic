@@ -68,7 +68,7 @@ func open(p: Player, star: String) -> void:
 	show()
 
 func _switch_group() -> void:
-	var to_normal := LegendDB.catalog.has(id)
+	var to_normal := LegendDB.has(id)
 	var options := JewelDB.catalog if to_normal else LegendDB.catalog
 	var value := _ordinary if to_normal else _legend
 	if value == "":
@@ -79,7 +79,7 @@ func _switch_group() -> void:
 	_choose(value)
 
 func _choose(key: String) -> void:
-	if LegendDB.catalog.has(id):
+	if LegendDB.has(id):
 		_legend = id
 	else:
 		_ordinary = id
@@ -104,7 +104,22 @@ func _leave() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not event is InputEventMouse:
 		return
-	if LegendDB.catalog.has(id):
+	if LegendDB.has(id):
+		var options := _case.class_group()
+		if not options.is_empty():
+			for i in 2:
+				if not LegendPage.tab(i).has_point(event.position):
+					continue
+				_hover = ""
+				mouse_default_cursor_shape = CURSOR_POINTING_HAND
+				queue_redraw()
+				if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+					accept_event()
+					var group := options if i == 1 else LegendDB.catalog
+					if not group.has(id):
+						var worn: String = _case.sockets.get(root,"")
+						_choose(worn if group.has(worn) else _legend if group.has(_legend) else group.keys()[0])
+				return
 		_hover = LegendPage.choice(id,event.position)
 		mouse_default_cursor_shape = CURSOR_ARROW if _hover == "" else CURSOR_POINTING_HAND
 		queue_redraw()
@@ -148,12 +163,12 @@ func _buy() -> void:
 		sync()
 		return
 	_ask = false
-	var success := _case.forge(id) if LegendDB.catalog.has(id) else _case.polish(id)
+	var success := _case.forge(id) if LegendDB.has(id) else _case.polish(id)
 	if success:
 		edited.emit()
 
 func sync() -> void:
-	var rare := LegendDB.catalog.has(id)
+	var rare := LegendDB.has(id)
 	_switch.visible = not LegendDB.catalog.is_empty()
 	_switch.text = I18n.t("Jewel case" if rare else "Legends")
 	var level := _case.rank(id)
@@ -171,7 +186,7 @@ func sync() -> void:
 	if _cost:
 		_action.text = I18n.f("Light & socket  ·  %d",[_cost])
 	if rare:
-		_stars = JewelCase.scale(root,LegendDB.catalog[id],plan)
+		_stars = JewelCase.scale(root,LegendDB.entry(id),plan)
 		_sync_legend(old,move,enough,allowed)
 		queue_redraw()
 		return
@@ -266,7 +281,7 @@ func _rule_text(j: Dictionary, n: int) -> String:
 
 ## 不引入贴图。不同切面与色相用于区分珠宝；镶孔和匣内共用轮廓。
 static func paint(c: CanvasItem, key: String, at: Vector2, r: float, dim := false) -> void:
-	if LegendDB.catalog.has(key):
+	if LegendDB.has(key):
 		LegendPage.emblem(c,key,at,r,dim)
 		return
 	var tone := JewelDB.tone(key)
@@ -298,7 +313,7 @@ func _right(y: int, value: String, tone := SEA) -> void:
 func _draw() -> void:
 	if _case == null:
 		return
-	var rare := LegendDB.catalog.has(id)
+	var rare := LegendDB.has(id)
 	BattleTrim.text(self,Rect2(24,15,104,26),I18n.t("Legends" if rare else "Jewel case"),22,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
 	_right(15,I18n.f("Sockets %d/%d   ·   Dust %s",[_case.sockets.size(),int(JewelDB.settings.sockets),I18n.num(_case.dust)]),GOLD)
 	if rare:

@@ -21,6 +21,13 @@ static func load_recipes(ordinary: Dictionary) -> void:
 	rank_needed = int(raw.rank)
 	for stone: Dictionary in raw.stones:
 		catalog[stone.id] = stone
+	RelicDB.load_recipes(ordinary)
+
+static func has(id: String) -> bool:
+	return catalog.has(id) or RelicDB.catalog.has(id)
+
+static func entry(id: String) -> Dictionary:
+	return catalog.get(id,RelicDB.catalog.get(id,{}))
 
 static func validate(raw: Variant, ordinary: Dictionary) -> String:
 	if not ConstellationDB._keys(raw,["rank","dust","stones"]) or not ConstellationDB._positive(raw.rank,3) or not ConstellationDB._positive(raw.dust,999):
@@ -50,8 +57,10 @@ static func validate(raw: Variant, ordinary: Dictionary) -> String:
 
 ## 预览与实战共用同一路点数，返回独立快照。
 static func effect(id: String, stars: int) -> Dictionary:
-	if stars <= 0 or not catalog.has(id):
+	if stars <= 0 or not has(id):
 		return {}
+	if RelicDB.catalog.has(id):
+		return RelicDB.effect(id,stars)
 	var data: Dictionary = catalog[id]
 	var out := {"percent":int(data.base+stars*data.step)}
 	for key: String in EXTRA[id]:

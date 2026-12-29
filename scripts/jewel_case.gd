@@ -8,12 +8,29 @@ var progress := {}
 var sockets := {}
 var dust := 0
 var loan := false
+var job := ""
+
+## 职业专属珠宝只允许对应基础职业和它的进阶职业使用。换职保留收藏，自动卸下不适用的珠宝。
+func use_class(id: String) -> void:
+	var line := JobDB.line(id)
+	job = line[0].id if not line.is_empty() else ""
+	for root: String in sockets.keys():
+		if not allowed(sockets[root]):
+			sockets.erase(root)
+
+func allowed(id: String) -> bool:
+	return not RelicDB.catalog.has(id) or RelicDB.catalog[id].job == job
+
+func class_group() -> Dictionary:
+	return RelicDB.groups.get(job,{})
 
 func _init() -> void:
 	JewelDB.ensure_loaded()
 
 func count(id: String) -> int:
-	if LegendDB.catalog.has(id):
+	if loan and not allowed(id):
+		return 0
+	if LegendDB.has(id):
 		return 1 if loan else int(progress.get(id,0))
 	if not JewelDB.catalog.has(id):
 		return 0
@@ -47,13 +64,13 @@ func polish(id: String) -> bool:
 	return true
 
 func _ingredients(id: String) -> bool:
-	for base: String in LegendDB.catalog[id].pair:
+	for base: String in LegendDB.entry(id).pair:
 		if rank(base) < LegendDB.rank_needed:
 			return false
 	return true
 
 func can_forge(id: String) -> bool:
-	return not loan and LegendDB.catalog.has(id) and count(id) == 0 and dust >= LegendDB.price and _ingredients(id)
+	return not loan and allowed(id) and LegendDB.has(id) and count(id) == 0 and dust >= LegendDB.price and _ingredients(id)
 
 func forge(id: String) -> bool:
 	if not can_forge(id):
@@ -64,10 +81,10 @@ func forge(id: String) -> bool:
 	return true
 
 func conflict(root: String, id: String) -> String:
-	if LegendDB.catalog.has(id):
+	if LegendDB.has(id):
 		for here: String in sockets:
 			var other: String = sockets[here]
-			if here != root and id != other and LegendDB.catalog.has(other):
+			if here != root and id != other and LegendDB.has(other):
 				return here
 	return ""
 
@@ -76,7 +93,7 @@ func can_set(root: String, id: String, lit: Dictionary) -> bool:
 		return false
 	if id == "":
 		return sockets.has(root)
-	return count(id) > 0 and conflict(root,id) == "" and (sockets.has(root) or sockets.find_key(id) != null or sockets.size() < JewelDB.settings.sockets)
+	return allowed(id) and count(id) > 0 and conflict(root,id) == "" and (sockets.has(root) or sockets.find_key(id) != null or sockets.size() < JewelDB.settings.sockets)
 
 func set_stone(root: String, id: String, lit: Dictionary) -> bool:
 	if not can_set(root,id,lit):
@@ -111,7 +128,7 @@ func bonus(lit: Dictionary) -> Dictionary:
 	var total := {}
 	for root: String in sockets:
 		var id: String = sockets[root]
-		if LegendDB.catalog.has(id):
+		if LegendDB.has(id):
 			continue
 		var jewel: Dictionary = JewelDB.catalog[id]
 		var value := scale(root,jewel,lit)*int(jewel.gain[rank(id)-1])
@@ -152,14 +169,14 @@ func sanitize(raw: Variant, lit: Dictionary, errors: PackedStringArray) -> void:
 	var limit := int(JewelDB.settings.tiers.back()) if not JewelDB.settings.is_empty() else 0
 	for id: Variant in raw.progress:
 		var points: Variant = raw.progress[id]
-		if id is String and LegendDB.catalog.has(id) and ItemDB.whole_number(points,1) and points == 1:
+		if id is String and LegendDB.has(id) and ItemDB.whole_number(points,1) and points == 1:
 			progress[id] = 1
 		elif id is String and JewelDB.catalog.has(id) and ItemDB.whole_number(points,1) and points <= limit:
 			progress[id] = int(points)
 		else:
 			errors.append("珠宝进度无效")
 	# 先收齐普通珠宝，再验证传奇，避免读取顺序影响结果。
-	for id: String in LegendDB.catalog:
+	for id: String in LegendDB.catalog.keys()+RelicDB.catalog.keys():
 		if progress.has(id) and not _ingredients(id):
 			progress.erase(id)
 			errors.append("传奇珠宝缺少锻造条件")

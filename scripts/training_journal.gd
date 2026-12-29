@@ -151,6 +151,8 @@ static func destination(action: String) -> String:
 static func describe(row: Dictionary) -> Array:
 	var info: Dictionary = row.info
 	match row.kind:
+		"relic":
+			return [I18n.t("Class legends"),JewelDB.title(info.id),RelicText.description(info.id,info.rule)[0]]
 		"counter":
 			var detail := I18n.t(info.target)
 			if info.ms > 0:

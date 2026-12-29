@@ -95,6 +95,7 @@ signal star_paid(amount: int)
 signal star_guarded(amount: int)
 ## 碎盾之心献祭的盾值和本次职业重击的增伤百分比。
 signal ward_spent(amount: int, boost: int)
+signal relic_triggered(id: String)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
 signal skill_failed(def: SkillDef, reason: String)
@@ -118,7 +119,7 @@ signal qp_gained(amount: int)
 signal overheated(time: float)
 ## 过热时间走完、退热了(飘字用)
 signal overheat_ended
-## 放了一个强力法术(技能表里的 burst, 见 _cast_skill): 把身上的魔法纹章全消耗掉了。mix = 消耗掉的组合 {属性 id(ItemDB.ELEMENTS): 几枚},
+## 放了一个强力法术(技能表里的 burst, 见 _cast_skill): 把身上的魔法纹章按爆发规则消耗。mix = 消耗掉的组合 {属性 id(ItemDB.ELEMENTS): 几枚},
 ## 只有用了的那几种。"不同的组合有不同的效果"是另行设计的, 到时候接这里
 signal sigils_burst(def: SkillDef, mix: Dictionary)
 ## 战意涨满了、进渴战了(飘字用): time = 渴战几秒
@@ -352,6 +353,7 @@ func _ready() -> void:
 		class_id = JobDB.default_class()
 	skills.class_id = class_id
 	traits.class_id = class_id
+	stars.jewels.use_class(class_id)
 	_sync_hurt_radius()   # 受击圆的半径按职业来(任务 75): 下面 Entity._ready 之前就定好
 	_sync_gauge()
 	_stats_ready = true
@@ -627,6 +629,8 @@ func _timed(base: AttackDef) -> AttackDef:
 ## 按打中那一刻的温度算, 再乘上渴战 / 虚弱给的倍率(也按打中那一刻算, 见 _phase_damage)。普通攻击 = 不是技能的判定段(地面连击 / 空中攻击 / 跑攻的 skill 是空的),
 ## 过热中用它强化出来的那一档; 召唤物拿自己的攻击打、持续伤害不走这里, 都不吃。没有档位的条(剑士的斗气那些)一直是 1
 func damage_scale(def: AttackDef) -> float:
+	if AxeRelics.sundown(def):
+		return 1.0
 	var gauge := special_gauge()
 	if gauge == null:
 		return 1.0
@@ -733,6 +737,7 @@ func apply_save(data: Dictionary) -> void:
 	class_id = JobDB.default_class() if not JobDB.has(str(data.get("class", ""))) else str(data["class"])
 	skills.class_id = class_id
 	traits.class_id = class_id
+	stars.jewels.use_class(class_id)
 	set_spine(JobDB.body(class_id))
 	_sync_hurt_radius()   # 存档里的职业带着自己的受击圆(任务 75)
 	skills.apply_save(data.get("skills", {}))
@@ -843,18 +848,22 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if reversal.mode != ActiveDefense.Mode.FREE:
 		return false
 	var canceling := force and ((_in_basic_step() and _can_cancel_into(def))
-		or (aerial.ready(self) and def.usable_in_air())
+		or (aerial.ready(self) and BowRelics.air_allowed(self,def))
 		or ((_link_ready(def) or flow.offers(self, def)) and attack_time >= attack_def.cancel_from and hitstop <= 0.0))
 	if is_disabled() or is_dead() or (state == State.ATTACK and not canceling):
 		return false
-	if is_airborne() and not def.usable_in_air():
+	if is_airborne() and not BowRelics.air_allowed(self,def):
 		return false
 	if not is_airborne() and def.air == SkillDef.AIR_ONLY:
 		return false
 	if skills.cooldown_left(def.id) > 0.0:
 		return false
-	if is_overheated() != def.quench:
-		skill_failed.emit(def, I18n.t("Overheat required") if def.quench else I18n.t("Overheated"))
+	if not SteamRelics.available(self,def):
+		var burn := SteamRelics.burn(stars,def)
+		if burn > 0:
+			skill_failed.emit(def,I18n.f("Need over %s s of Overheat",[I18n.num(burn,2)]))
+		else:
+			skill_failed.emit(def, I18n.t("Overheat required") if def.quench else I18n.t("Overheated"))
 		return false
 	if def.spend_sigil and _sigils.is_empty():
 		skill_failed.emit(def, I18n.n("Needs %d sigil", "Needs %d sigils", 1, [1]))
@@ -872,19 +881,21 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if mp < float(cost):
 		skill_failed.emit(def, I18n.t("Not enough MP"))
 		return false
-	var special_cost := int(def.special.at(rank))
+	var base_cost := int(def.special.at(rank))
+	var special_cost := BowRelics.cost(self,def,base_cost)
 	if special < float(special_cost):
 		var gauge := special_gauge()
 		skill_failed.emit(def, I18n.f("Not enough %s", [I18n.t(gauge.name if gauge != null else "")]))
 		return false
 	var first := oldest_sigil() if arts.value(def.id, "echo") > 0 else AttackDef.Element.NONE
-	var mix := _take_sigils() if def.bursts_sigils else {}   # 强力法术: 纹章全拿走
+	var mix := _take_sigils() if def.bursts_sigils else {}
 	mp -= float(cost)
 	if life > 0:
 		hp -= life
 		star_paid.emit(life)
 	if first != AttackDef.Element.NONE and SkillDB.weave_key(mix) == "all":
 		gain_sigil(first - 1)
+	var heat_before := overheat_left()
 	if def.quench:
 		_end_overheat()
 		gain_special(arts.value(def.id, "restart"))
@@ -908,12 +919,14 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	# 动作跟哪个速度(和 DNF 一样): 写了 "speed": "cast" 的跟施放速度, 别的跟攻速
 	var speed := _speed_of(def)
 	var motion: AttackDef
+	var forsaken := false
+	var spent := 0
 	if def.type == SkillDef.Type.ATTACK:
 		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed, mix, is_bloodthirsty())
 		arts.apply(motion, is_bloodthirsty())
 		if def.spend_sigil:
 			var element := draw_sigil(def)
-			_sigils.remove_at(_draw_index(def))
+			spent = SigilRelics.spend(self,def,element)
 			for segment: AttackDef in [motion] + motion.segments:
 				segment.elements.append(element)
 				if not segment.visual.is_empty():
@@ -931,6 +944,15 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		var form := stars.form_for(def.id)
 		if form != "":
 			StarMotion.apply(motion,form,stars.mods(stat_bonuses))
+		match stars.jewels.job:
+			"warrioress":
+				forsaken = AxeRelics.cast(self,def,motion)
+			"archer":
+				BowRelics.cast(self,def,motion,base_cost,special_cost)
+			"sorceress":
+				SigilRelics.cast(self,def,motion,spent)
+			"steamwright":
+				SteamRelics.cast(self,def,motion,heat_before)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -948,7 +970,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	else:
 		start_attack(motion)
 	_drive_strike = null
-	if not def.drive.is_empty() and _bloodthirst() != null:
+	if not forsaken and not def.drive.is_empty() and _bloodthirst() != null:
 		_drive_strike = _segments.back()
 		_drive_phase = _phase
 		_drive_values = arts.drive(def)
@@ -978,6 +1000,9 @@ func skill_length(def: SkillDef) -> float:
 	return cast_time(def) + def.duration / _speed_of(def)
 
 ## 成功施放获得的资源。温度可由技能覆盖，预览与实战读同一个值。
+func special_cost_for(def: SkillDef, rank: int) -> int:
+	return BowRelics.cost(self,def,int(def.special.at(rank)))
+
 func cast_gain(def: SkillDef) -> float:
 	if def.discharge or def.quench:
 		return 0.0
@@ -998,6 +1023,7 @@ func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
 	gain_special(cast_gain(def))
 	for e in def.elements:
 		gain_sigil(e - 1)
+	SigilRelics.extra(self,def)
 
 ## 读条读完了(任务 70): 读着条的那个技能这时才真的放出去
 func _on_cast_finished(_entity: Entity, _def: AttackDef) -> void:
@@ -1047,6 +1073,7 @@ func _release(seg: AttackDef) -> void:
 		if input_locked or not spend_special(seg.charge_cost):
 			return
 		_shatter_ward(seg)
+		AxeRelics.release(self,seg)
 		if seg.steady > 0:
 			# 每次出手单独记下回复量；飞行途中走动不影响这一箭。
 			seg = seg.duplicate()
@@ -1252,7 +1279,7 @@ func counter_for(def: SkillDef) -> CharacterDB.Special.Counter:
 	return b.counter if b != null else null
 
 func _brace(attacker: Entity, hit: Hitbox) -> void:
-	if attack_def == null or not attack_def.super_armor or not has_super_armor() or input_locked or is_dead():
+	if attack_def == null or AxeRelics.sundown(attack_def) or not attack_def.super_armor or not has_super_armor() or input_locked or is_dead():
 		return
 	if hit.area or attacker.team == team or hit.def.kind not in [AttackDef.Kind.MELEE, AttackDef.Kind.SHOT]:
 		return
@@ -1364,6 +1391,8 @@ func weakened_total() -> float:
 
 ## 现在打中一下回百分之几的 HP(吸血): 只有渴战中有, 别的时候是 0
 func lifesteal() -> float:
+	if AxeRelics.suppresses(self):
+		return 0.0
 	var b := _bloodthirst()
 	return b.lifesteal if _phase == Phase.BLOODTHIRST and b != null else 0.0
 
@@ -1507,6 +1536,8 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 	if not has_special():
 		return
 	if attacker == self:
+		if damage > 0:
+			AxeRelics.landed(self,hitbox)
 		gain_special(float(_special_gain.get("hit", 0.0)))
 		if hitbox.def.skill == "" and not hitbox.def.riposte and hitbox.landed_count <= 1:
 			if not hitbox.def.heavy:
@@ -1611,16 +1642,19 @@ func draw_sigil(def: SkillDef) -> AttackDef.Element:
 		return AttackDef.Element.NONE
 	return (int(_sigils[_draw_index(def)].element) + 1) as AttackDef.Element
 
-## 把身上的魔法纹章全拿走(放强力法术, 见 _cast_skill)。返回拿走的组合: {属性 id(ItemDB.ELEMENTS): 几枚}, 只有用了的那几种
+## 按本次爆发规则取走纹章(放强力法术, 见 _cast_skill)。返回拿走的组合: {属性 id(ItemDB.ELEMENTS): 几枚}, 只有用了的那几种
 func _take_sigils() -> Dictionary:
 	var mix := sigil_mix()
-	_sigils.clear()
+	_sigils = _sigils.slice(SigilRelics.keep(self))
 	return mix
 
 ## 预览只统计还留在书中的纹章，不扣资源，不改剩余时间。
 func sigil_mix() -> Dictionary:
 	var mix := {}
-	for s in _sigils:
+	if _sigils.is_empty():
+		return mix
+	for i in SigilRelics.keep(self):
+		var s := _sigils[i]
 		var id := str(ItemDB.ELEMENTS[int(s["element"])])
 		mix[id] = int(mix.get(id, 0)) + 1
 	return mix
@@ -1650,7 +1684,7 @@ func mana_price(def: SkillDef) -> int:
 	var base := float(int(def.mp.at(maxi(1,skills.rank(def.id)))))
 	var rules := sigil_rules()
 	var cost := int(base) if def.bursts_sigils or rules == null else rules.mp_cost(base, _sigils.size())
-	return maxi(0, cost - arts.value(def.id, "mana"))
+	return SigilRelics.price(self,def,maxi(0, cost - arts.value(def.id, "mana")))
 
 
 ## 血契用的是装备减耗、纹章加费后的价格。职业资源仍另付，指令只返还实际支出的 MP。
@@ -1907,14 +1941,14 @@ func _queue_skill(button: String, slot := -1) -> bool:
 
 ## 接技预按和快捷栏共用职业门槛，消耗要等实际出手时再验一次。
 func class_ready(def: SkillDef) -> bool:
-	return is_overheated() == def.quench and (not def.spend_sigil or not _sigils.is_empty()) and (not def.bursts_sigils or burst_ready())
+	return SteamRelics.available(self,def) and (not def.spend_sigil or not _sigils.is_empty()) and (not def.bursts_sigils or burst_ready())
 
 ## 这个技能现在放得出来吗, 只看冷却 / 过热 / 强力法术的纹章够不够 / MP(按身上的魔法纹章加过价) / 特殊能力(人物此刻的状态不算)
 func _is_ready(def: SkillDef) -> bool:
 	if skills.cooldown_left(def.id) > 0.0 or not class_ready(def):
 		return false
 	var rank := skills.rank(def.id)
-	return can_pay(def) and special >= float(int(def.special.at(rank)))
+	return can_pay(def) and special >= float(special_cost_for(def,rank))
 
 ## 每帧走完之后用掉缓冲着的按键。普攻的一段里接下一段 / 强制接技能都要等这一段到了 cancel_from(顿帧里攻击计时不走, 缓冲留着)。
 ## 离开攻击状态之后: 缓冲的技能马上放出来(这一段先播完了); 缓冲的攻击键看连击还在不在——

@@ -117,6 +117,7 @@ func assign(form: String, skill: String, job: String) -> bool:
 	return true
 
 func set_class(job: String) -> void:
+	jewels.use_class(job)
 	var available := ConstellationDB.skills(job)
 	for key: String in bindings.keys():
 		if bindings[key] not in available:
@@ -131,9 +132,9 @@ static func _sum(total: Dictionary, add: Dictionary) -> void:
 ## 传奇不需要绑定到特定星路。只在已点亮的镶孔生效，星路越完整，收益越强。
 func legend(id: String) -> Dictionary:
 	var root: Variant = jewels.sockets.find_key(id)
-	if root == null or not lit.has(root) or not LegendDB.catalog.has(id):
+	if root == null or not lit.has(root) or not LegendDB.has(id) or not jewels.allowed(id):
 		return {}
-	return LegendDB.effect(id,JewelCase.scale(root,LegendDB.catalog[id],lit))
+	return LegendDB.effect(id,JewelCase.scale(root,LegendDB.entry(id),lit))
 
 func rule(id: String) -> Dictionary:
 	if not lit.has(id):
@@ -196,6 +197,7 @@ static func sanitize(raw: Variant, level: int, job: String, errors: PackedString
 		errors.append("星盘格式错误")
 		return {}
 	var book := StarBook.new()
+	book.jewels.use_class(job)
 	var pending := {}
 	for id: Variant in raw.lit:
 		if id is String and ConstellationDB.stars.has(id) and not pending.has(id):

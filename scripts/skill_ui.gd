@@ -55,6 +55,7 @@ var _tt_arts: Label
 var _tt_reqs: VBoxContainer
 var _tt_hint: Label
 var _last_mix := {}
+var _last_count := 0
 var _last_sigil := AttackDef.Element.NONE
 var _hovered: SkillSlot = null
 var _mouse := Vector2.ZERO
@@ -203,6 +204,12 @@ func _resource_hint(def: SkillDef, rank: int, oldest: AttackDef.Element) -> Stri
 		return I18n.t(ItemDB.ELEMENT_NAMES[element - 1]) if element != AttackDef.Element.NONE else "−1"
 	if def.quench:
 		return I18n.t("Vent") if player.is_overheated() else ""
+	var actual := player.special_cost_for(def,rank)
+	if actual != int(def.special.at(rank)):
+		return "−%d" % actual if actual else I18n.t("Free shot")
+	var burn := SteamRelics.burn(player.stars,def)
+	if burn > 0 and player.is_overheated():
+		return "−"+I18n.num(burn,2)+"s"
 	var gain := def.aim_gain + player.arts.value(def.id, "aim")
 	if gain > 0:
 		return "+%d" % gain
@@ -211,8 +218,8 @@ func _resource_hint(def: SkillDef, rank: int, oldest: AttackDef.Element) -> Stri
 	var gauge := player.special_gauge()
 	if gauge == null:
 		return ""
-	if def.special.at(rank) > 0 and (gauge.overheat != null or player.cast_gain(def) == 0):
-		return "−%d" % int(def.special.at(rank))
+	if actual > 0 and (gauge.overheat != null or player.cast_gain(def) == 0):
+		return "−%d" % actual
 	if gauge.overheat != null:
 		return "+%d" % int(player.cast_gain(def))
 	return ""
@@ -227,7 +234,8 @@ func _process(delta: float) -> void:
 	_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
 	var mix := player.sigil_mix()
 	var oldest := player.oldest_sigil()
-	if _last_mix != mix or _last_sigil != oldest:
+	if _last_mix != mix or _last_sigil != oldest or _last_count != player.sigil_count():
+		_last_count = player.sigil_count()
 		_last_sigil = oldest
 		_last_mix = mix
 		if _tooltip.visible and is_instance_valid(_hovered) and _hovered.skill != null and player.sigil_rules() != null:
@@ -257,7 +265,7 @@ func _process(delta: float) -> void:
 		view.cooldown = book.cooldown_left(view.skill.id)
 		view.cooldown_total = book.cooldown_total(view.skill.id)
 		view.dimmed = (view.rank <= 0 or not player.class_ready(view.skill) or not player.can_pay(view.skill)
-			or player.special < float(int(view.skill.special.at(now))))
+			or player.special < float(player.special_cost_for(view.skill,now)))
 	# 技能树里现在能学的格子一闪一闪
 	for view in _tree.all_slots():
 		if view.look == SkillSlot.Look.READY and view.can_plus:
@@ -601,19 +609,24 @@ func _show_tooltip(view: SkillSlot) -> void:
 					var extra := cost - int(def.mp.at(now))
 					_row("MP", "%d" % cost if extra <= 0 else "%d  (+%d)" % [cost, extra], UiKit.TEXT if extra <= 0 else UiKit.BAD)
 			# 特殊能力的消耗: 标签写这种特殊能力的名字(跟着语言换)
-			if def.special.at(now) > 0.0:
+			if player.special_cost_for(def,now) > 0:
 				var gauge := player.special_gauge()
-				_row(I18n.t(gauge.name if gauge != null else ""), "%d" % int(def.special.at(now)), UiKit.TEXT)
+				_row(I18n.t(gauge.name if gauge != null else ""), "%d" % player.special_cost_for(def,now), UiKit.TEXT)
 			var gain := def.aim_gain + player.arts.value(def.id, "aim")
 			if gain > 0:
 				_row(I18n.t("First clean hit"), I18n.f("Aim +%s", [I18n.num(gain)]), UiKit.GOOD)
-			if (def.heat >= 0 or player.arts.value(def.id, "heat") != 0) and not def.costs_special():
+			var burn := SteamRelics.burn(player.stars,def)
+			if burn > 0 and player.is_overheated():
+				_row(I18n.t("Overheated"),"−"+I18n.num(burn,2)+"s",UiKit.BAD)
+			elif (def.heat >= 0 or player.arts.value(def.id, "heat") != 0) and not def.costs_special():
 				_row(I18n.t("Temperature"), "+%s" % I18n.num(player.cast_gain(def)), UiKit.KEY)
 			if def.quench:
 				_row(I18n.t("Temperature"), I18n.t("Overheat required"), UiKit.KEY)
 			# 强力法术(配置里的 burst): 把身上的魔法纹章全消耗掉, 至少要攒够几枚; 带属性的技能放出去得一枚这种属性的纹章(有魔法纹章规则的职业才写)
 			if def.bursts_sigils:
-				if player.burst_ready():
+				if player.burst_ready() and not player.stars.legend("archive").is_empty():
+					_row(I18n.t("Sigils"),I18n.f("Oldest %d  ·  %d held",[player.burst_need(),player.sigil_count()]),UiKit.GOOD)
+				elif player.burst_ready():
 					_row(I18n.t("Sigils"), I18n.f("All sigils  ·  %d held", [player.sigil_count()]), UiKit.GOOD)
 				else:
 					_row(I18n.t("Sigils"), I18n.n("Needs %d sigil  ·  %d held", "Needs %d sigils  ·  %d held", player.burst_need(), [player.burst_need(), player.sigil_count()]), UiKit.BAD)
@@ -623,7 +636,10 @@ func _show_tooltip(view: SkillSlot) -> void:
 				if e == AttackDef.Element.NONE:
 					_row(label, I18n.n("Needs %d sigil", "Needs %d sigils", 1, [1]), UiKit.BAD)
 				else:
-					_row(label, I18n.f("Spend 1 · %s", [I18n.t(ItemDB.ELEMENT_NAMES[e - 1])]), ItemDB.ELEMENT_COLORS[e - 1])
+					var count := SigilRelics.draw_count(player,def)
+					var color := I18n.t(ItemDB.ELEMENT_NAMES[e - 1])
+					var paid := I18n.f("Spend %d · %s",[count,color]) if count > 1 else I18n.f("Spend 1 · %s",[color])
+					_row(label,paid,ItemDB.ELEMENT_COLORS[e - 1])
 			elif not def.elements.is_empty() and player.sigil_rules() != null:
 				# 带几种属性的(任务 82)每种得一枚: 一行里都写出来
 				_row(I18n.t("Sigil"), ItemDB.element_names(def.elements), ItemDB.ELEMENT_COLORS[def.elements[0] - 1] if def.elements.size() == 1 else UiKit.TEXT)
@@ -722,11 +738,20 @@ func _show_tooltip(view: SkillSlot) -> void:
 	var summary := def.attuned_desc if alternate and not def.attuned_desc.is_empty() else def.desc
 	var variant := player.arts.variant(def.id)
 	_tt_desc.text = I18n.t(form.get("desc", variant.get("attuned_desc", summary)))
+	if def.spend_sigil and not player.stars.legend("prismink").is_empty():
+		_tt_desc.text = I18n.t("Use all sigils of the selected color. Keep other colors.")
+	elif def.bursts_sigils and not player.stars.legend("archive").is_empty() and form.is_empty():
+		_tt_desc.text = I18n.f("Burst with the oldest %d sigils. Keep the rest.",[player.burst_need()])
+	elif def.discharge and not player.stars.legend("backfire").is_empty():
+		_tt_desc.text = I18n.t("Spend all heat to fire and immediately enter Overheat.")
 	if variant.get("pattern") == "return":
 		_tt_desc.text += " " + I18n.t("Each pass deals 72% of base damage.")
 	if not def.links.is_empty():
 		_tt_desc.text += " " + I18n.t("Chain when the slot glows.")
 	var effects := player.arts.notes(def.id)
+	var relic := RelicText.skill(player,def,player.stars)
+	if relic != "":
+		effects.append(relic)
 	var drift := player.stars.rule("drift")
 	if not drift.is_empty() and def.id in drift.skills:
 		effects.append(I18n.f("Moving circle  ·  Follows you at %d%% power",[int(drift.percent)]))

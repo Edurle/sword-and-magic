@@ -245,6 +245,7 @@ func _sync() -> void:
 	_tip = ""
 	var projected := StarBook.new()
 	projected.apply_save(book.to_save())
+	projected.jewels.use_class(p.class_id)
 	projected.loan = book.loan
 	projected.jewels.sockets = book.jewels.sockets.duplicate()
 	var total := p.stat_bonuses.duplicate()
@@ -319,14 +320,14 @@ func _form_info(form: String, active: bool, price: int, projected: StarBook) -> 
 	var replacing: String = book.bindings.get(form,"")
 	_explain.text = StarText.form_text(form,def,p,_plan)
 	_sample = I18n.t(def.display_name)+"   ·   "+("Lv.%d" % p.skills.rank(skill) if learned else I18n.t("Lv.1 preview"))
-	_preview = StarText.preview(p,def,form,_plan)
+	projected.assign(form,skill,p.class_id)
+	_preview = StarText.preview(p,def,form,_plan,projected)
 	if not active:
 		_action.text = I18n.f("Light and bind  ·  %d" if learned else "Light and preset  ·  %d",[price])
 	elif other == form:
 		_action.text = I18n.t("Unbind skill")
 	else:
 		_action.text = I18n.t("Bind skill" if learned else "Preset skill")
-	projected.assign(form,skill,p.class_id)
 	var legend := StarText.legend(p,def,projected)
 	if legend != "":
 		_sample += "   ·   "+legend

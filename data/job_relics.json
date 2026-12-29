@@ -1,0 +1,16 @@
+{
+	"stones": [
+		{"job":"warrioress","id":"sundown","name":"Dusk cleaver","color":"ff774b","pair":["ruby","starfall"],"base":150,"step":10},
+		{"job":"warrioress","id":"defiance","name":"Rebel scale","color":"ffbd59","pair":["sand","flare"],"base":160,"step":10,"spend":50},
+		{"job":"warrioress","id":"thirst","name":"Ravenous eye","color":"fe7286","pair":["ruby","briar"],"base":25,"step":5},
+		{"job":"archer","id":"volley","name":"Volley plume","color":"8cf4ac","pair":["aero","briar"],"base":40,"step":2,"cost":20},
+		{"job":"archer","id":"deadeye","name":"Drawstone","color":"ffcd6a","pair":["amber","sand"],"base":8,"step":1,"cost":10},
+		{"job":"archer","id":"skyhunt","name":"Falcon pinion","color":"7be4f5","pair":["aero","gale"],"base":16,"step":4,"cost":20,"air_skill":"twin_fang"},
+		{"job":"steamwright","id":"redline","name":"Red furnace","color":"ff7850","pair":["flare","chime"],"base":65,"step":4,"burn_ms":1250},
+		{"job":"steamwright","id":"condenser","name":"Condenser","color":"7dcffe","pair":["rime","gale"],"base":80,"step":10,"power":50},
+		{"job":"steamwright","id":"backfire","name":"Flashback valve","color":"ffc363","pair":["flare","amber"],"base":60,"step":5},
+		{"job":"sorceress","id":"twins","name":"Twin ink","color":"b99afa","pair":["dew","blizzard"],"base":35,"step":-3},
+		{"job":"sorceress","id":"archive","name":"Blank folio","color":"77efea","pair":["gloom","starfall"],"base":70,"step":3},
+		{"job":"sorceress","id":"prismink","name":"Prism ink","color":"ff90dc","pair":["abyss","chime"],"base":22,"step":4}
+	]
+}

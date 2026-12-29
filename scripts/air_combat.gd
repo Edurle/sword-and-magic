@@ -145,7 +145,7 @@ func can_dive(p: Player) -> bool:
 
 ## 动作已由 SkillDB 按等级建好，绝不修改技能模板和地面版。装备仍在原步骤生效。
 func prepare(p: Player, def: SkillDef, move: AttackDef) -> void:
-	if not p.is_airborne() or not enabled(p) or not def.usable_in_air():
+	if not p.is_airborne() or not enabled(p) or not BowRelics.air_allowed(p,def):
 		return
 	_move = move
 	_room = p.arena
@@ -178,7 +178,7 @@ func ready(p: Player) -> bool:
 	return active(p) and p.hitstop <= 0 and p._next_segment == p._segments.size() and p.attack_time >= p.attack_def.cancel_from
 
 func offer(p: Player, def: SkillDef) -> bool:
-	return def != null and p.is_airborne() and def.usable_in_air() and def.type == SkillDef.Type.ATTACK \
+	return def != null and p.is_airborne() and BowRelics.air_allowed(p,def) and def.type == SkillDef.Type.ATTACK \
 		and not p.is_disabled() and not p.input_locked and not p.is_dead() and p.skills.is_learned(def.id) and p._is_ready(def) \
 		and (p.state != Entity.State.ATTACK or (active(p) and p.attack_time + SkillDB.aerial().buffer >= p.attack_def.cancel_from))
 
