@@ -73,9 +73,11 @@ static func project(p: Player, def: SkillDef, form: String, values: Dictionary, 
 	var motion := SkillDB.attack(def,maxi(1,p.skills.effective_rank(def.id)),p.cast_damage_scale(def),p._speed_of(def,rune_override),p.sigil_mix(),p.is_bloodthirsty())
 	p.arts.apply(motion,p.is_bloodthirsty())
 	p.arts.preview(motion)
-	# 空中俯射自带扇面或穿透上限。只读空战条件，不调用会清空速度和滞空时间的 prepare。
+	# 空中形态自带扇面、穿透上限或挑飞。只读空战条件，不调用会清空速度和滞空时间的 prepare。
 	if not def.air_form.is_empty() and p.is_airborne() and p.aerial.enabled(p) and BowRelics.air_allowed(p,def):
-		if def.air_form.has("fan"):
+		if def.air_form.has("lift"):
+			motion.launch = def.air_form.lift
+		elif def.air_form.has("fan"):
 			motion.spread = def.air_form.fan
 		elif def.air_form.has("pierce"):
 			motion.pierce = true

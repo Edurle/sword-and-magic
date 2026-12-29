@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：871 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：890 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 1566 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 1585 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）11002 项、没装 10801 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）11102 项、没装 10901 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -49,6 +49,7 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 - **装备分级** `GearDB.generate` 统一处理实掉、购买和奖励。白色散件的 `lines.common` 为空，`WhiteSockets` 按 `white_sockets.json` 生成 3～5 孔与相邻组合，Shift + 右键镶入或收回材料。蓝装走独立池，3～5 条，上限 T2。紫装 2～3 条，普通抽取和重铸保底一条机制。等级按属性值和完整区间计算，蓝装展示及保底用裁剪后的 `roll_range`。
 - **史诗印记** `gear.json` 的 `affix.epic_pairs` 按部位固定两条可重铸的数值。另按原件 id 从 `epic_marks.json` 读唯一触发组合，独立冷却，改刻不转移。训练架试穿取下限。v16 单件存 `sockets` 或 `epic_roll`，已有随机词条的旧白、蓝、史诗保留 `legacy_roll`，不混用新孔位或重铸。
 - **符文之语** `RuneWords` 按 `rune_words.json` 和白色散件完整孔序匹配，可与普通组合共存。v17 的 `inventory.words` 只存角色已发现的配方，旧档按实际持有的成品补录。复刻按材料净差额结算，先验退料空间。仅穿戴完好装备生效，同名取一次。技能实战和预览都在散射后走 `WordMotion`，直接命中的条件由 `WordStrike` 取命中前快照，训练场记录实际触发。
+- **稀有镶材** `HeartDB` 从 `socket_hearts.json` 读材料加成、每章两个限定关卡与四档掉率。首领按副本、怪物和首领位核对后额外独立掉落。地图、材料说明与工坊复用此表。含稀有材料的完整孔序归入进阶页，沿用 v17 的材料、孔序与发现记录。
 - **存档** `SaveDB`：每样东西自己的 `to_save()` / `apply_save()`；尺度是"修到能玩"；结构变了 `VERSION` 加一、在 `_upgrade` 里写升级。
 
 ## 配置驱动

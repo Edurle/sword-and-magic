@@ -875,13 +875,19 @@ func _pact_rows(def: SkillDef) -> void:
 			names.append(ItemDB.stat_name("pact_life"))
 		_row(" + ".join(names), "+%d%%" % bonus, PactText.TINT)
 	if bonus > 0 or stats.has("pact_split") or WordMotion.equipped(stats):
-		var plan := StarText.project(player,def,player.stars.form_for(def.id),player.stars.mods(stats))
+		var form := player.stars.form_for(def.id)
+		var plan := StarText.project(player,def,form,player.stars.mods(stats))
 		if plan.split:
 			var key := "pact_split"
 			_row(ItemDB.stat_name(key), PactText.effect(key, I18n.num(stats[key])), PactText.TINT)
 		for id: String in plan.words:
-			_row(RuneWords.title(id), _word_effect(id,plan.words[id]), UiKit.KEY if plan.words[id] else UiKit.HINT)
-		if plan.split or bonus > 0 or plan.words.has("cleave") or plan.words.has("crush") or plan.words.get("fork",false):
+			_row(RuneWords.title(id), _word_effect(id,plan.words[id],form), UiKit.KEY if plan.words[id] else UiKit.HINT)
+		var changed: bool = plan.split or bonus > 0
+		for id: String in ["cleave","crush","fork","anvil","raptor","ballista"]:
+			if plan.words.get(id,false):
+				changed = true
+				break
+		if changed:
 			_row(I18n.t("Cast power"), StarText.hits(plan.motion), UiKit.KEY)
 	if PactAffixes.steady(player) > 0:
 		for hit: Dictionary in def.hits:
@@ -890,10 +896,20 @@ func _pact_rows(def: SkillDef) -> void:
 				_row(ItemDB.stat_name(key), PactText.effect(key, I18n.num(stats[key])), PactText.TINT)
 				break
 
-## 展示实际生效的词条。已有扇射或无限贯穿时，明确提示这个技能不再叠加。
-func _word_effect(id: String, active: bool) -> String:
+## 展示实际生效的词条。已有同类效果或分支冲突时，明确提示这个技能不再叠加。
+func _word_effect(id: String, active: bool, form: String) -> String:
 	var power := RuneWords.power(player.stat_bonuses,id)
 	match id:
+		"anvil":
+			if active:
+				return I18n.f("Last launch %d  ·  Power −%d%%",[power,RuneWords.param(id,"loss")])
+			return I18n.t("Eclipse seal keeps root  ·  No launch") if form == "bind" else I18n.t("Existing launch or control  ·  No effect")
+		"raptor":
+			return I18n.f("Pierce both ways  ·  %d%% per pass",[power]) if active else I18n.t("Already returning  ·  No effect")
+		"undertow":
+			return I18n.f("Interval and duration −%d%%",[power]) if active else I18n.t("Single impact  ·  No effect")
+		"ballista":
+			return I18n.f("One lane  ·  Power +%d%%",[power]) if active else I18n.t("Single lane  ·  No effect")
 		"cleave":
 			return I18n.f("Reach +%d%%  ·  Power −%d%%",[power,RuneWords.param(id,"loss")])
 		"pierce":

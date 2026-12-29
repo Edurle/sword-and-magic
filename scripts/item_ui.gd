@@ -680,7 +680,17 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		_tt_affix.remove_child(child)
 		child.queue_free()
 	_tt_affix.visible = stack != null and (not stack.affixes.is_empty() or not stack.sockets.is_empty() or stack.epic_roll > 0)
-	if _tt_affix.visible:
+	if def != null and HeartDB.materials().has(def.id):
+		_tt_affix.visible = true
+		var bonus := WhiteSockets.describe(HeartDB.materials()[def.id])
+		UiKit.label(I18n.f("Rare sockets  ·  %s",[bonus]),UiKit.AFFIX,14,_tt_affix)
+		UiKit.label(I18n.t("Boss sources"),UiKit.KEY,13,_tt_affix)
+		UiKit.label(HeartDB.legend(),UiKit.HINT,12,_tt_affix)
+		for line: String in HeartDB.routes(def.id):
+			var source := UiKit.label(line,UiKit.TEXT,12,_tt_affix)
+			source.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			source.custom_minimum_size.x = 270
+	elif _tt_affix.visible:
 		if stack.legacy_roll:
 			UiKit.label(I18n.t("Legacy affixes  ·  Reforging disabled"), UiKit.HINT, 13, _tt_affix)
 		if stack.epic_roll > 0:

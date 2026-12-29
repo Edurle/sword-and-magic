@@ -1283,6 +1283,9 @@ func _drop_rewards() -> void:
 			var trophy := BossTrophyDB.roll(hunt_dungeon, def.id, rank, difficulty.index if difficulty != null else 0)
 			if trophy != null:
 				loot.append(trophy)
+			var heart := HeartDB.roll(hunt_dungeon, def.id, rank, difficulty.index if difficulty != null else 0)
+			if heart != null:
+				loot.append(heart)
 	var gained := CharacterDB.monster_exp(exp, level, player.level if player != null else level) if room_rewards.is_empty() else 0
 	if difficulty != null:
 		gained = roundi(gained * difficulty.exp)

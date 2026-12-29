@@ -20,6 +20,13 @@ func _open_panel(main: Node2D, holes: Array[String]) -> SocketPanel:
 func _click(button: Button) -> void:
 	await _mouse_click(button.get_global_rect().get_center())
 
+func _basic_words(n := 0) -> Array[String]:
+	var ids: Array[String] = []
+	for id in RuneWords.ids(n):
+		if not RuneWords.advanced(id):
+			ids.append(id)
+	return ids
+
 func _test_word_book() -> void:
 	var main := await _spawn()
 	var panel := await _open_panel(main, ["", "", ""])
@@ -28,12 +35,12 @@ func _test_word_book() -> void:
 	var before := inv.to_save()
 	_check(panel._book_button.is_visible_in_tree() and not panel._book_button.disabled and inv.words.is_empty(), "The workshop offers the book before a single word is known")
 	await _click(panel._book_button)
-	_check(book.visible and not panel._card.visible and book._ids == RuneWords.ids(3) and book.selected == WORD, "The book initially filters by the item's socket count")
+	_check(book.visible and not panel._card.visible and book._ids == _basic_words(3) and book.selected == WORD, "The book initially filters by the item's socket count")
 	_check(not book.known and book.sequence.is_empty() and book._detail.text == RuneWords.clue(WORD) and not book._action.disabled,
 		"The unsolved page only displays a clue, never the order or effect")
 	await _click(book._all)
-	_check(book._ids == RuneWords.ids() and book._all.button_pressed and not book._same.button_pressed, "All words displays every socket count")
-	await _click(book._rows[RuneWords.ids().find("comet")])
+	_check(book._ids == _basic_words() and book._all.button_pressed and not book._same.button_pressed, "All words displays every socket count")
+	await _click(book._rows[_basic_words().find("comet")])
 	_check(book.selected == "comet" and book._action.disabled and book.sequence.is_empty()
 		and book._status == I18n.f("Requires %d sockets. This item has %d.", [5, 3]), "Wrong-size clue states the exact requirement and disables pinning")
 	await _click(book._same)
@@ -65,10 +72,10 @@ func _test_word_discovery() -> void:
 	_check(panel._book.selected == WORD and panel._book.known and panel._book.sequence == [TUSK, IRON, TUSK]
 		and panel._book._detail.text == RuneWords.description(WORD) and panel._book._action.disabled, "A discovered word shows exact materials and effect, preventing redundant recreation")
 	await _click(panel._book._rows[1])
-	_check(panel._book.sequence.is_empty() and panel._book._detail.text == RuneWords.clue(RuneWords.ids(3)[1]),
+	_check(panel._book.sequence.is_empty() and panel._book._detail.text == RuneWords.clue(_basic_words(3)[1]),
 		"An unknown page cannot retain the previous page's order or description")
 	await _click(panel._book._action)
-	_check(panel._note.text == RuneWords.clue(RuneWords.ids(3)[1]) and panel._notice.contains(name_text),
+	_check(panel._note.text == RuneWords.clue(_basic_words(3)[1]) and panel._notice.contains(name_text),
 		"A new clue stays visible even on a currently active item")
 	await _click(panel._choices[JELLY])
 	_check(panel._notice == I18n.f("Will deactivate  ·  %s", [name_text]) and RuneWords.on_piece(piece) == WORD,
@@ -104,7 +111,7 @@ func _test_word_recreate() -> void:
 	_check(not book.visible and panel._card.visible and piece.sockets == [TUSK, IRON, TUSK] and inv.count_of(JELLY) == jelly + 1
 		and inv.count_of(IRON) == 0 and inv.count_of(TUSK) == 0, "Recreation consumes the net cost, refunds surplus and returns to the workshop")
 	_check(panel._notice == I18n.f("Active  ·  %s", [RuneWords.title(WORD)]) and panel._material == "", "After recreation no old pending selection masks the active word")
-	var alternative := RuneWords.ids(3)[2]
+	var alternative := _basic_words(3)[2]
 	inv.words.append(alternative)
 	inv.add(ItemDB.item(JELLY), 3)
 	panel.open_book(alternative)

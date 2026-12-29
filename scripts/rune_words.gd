@@ -14,7 +14,16 @@ const LIMITS := {
 	"plague":[4, 80, {"cooldown_ms":30000, "range":1200, "duration_ms":8000}],
 	"comet":[5, 250, {"cooldown_ms":30000, "delay_ms":1200, "radius":600, "depth":300}],
 	"vortex":[5, 80, {"pull":1200}],
-	"crush":[5, 80, {"poise":10, "loss":100}]
+	"crush":[5, 80, {"poise":10, "loss":100}],
+	"briar":[3, 3000, {"cooldown_ms": 30000}],
+	"anvil":[3, 1500, {"loss": 99}],
+	"relay":[3, 90, {"duration_ms": 8000, "range": 1200, "cooldown_ms": 30000}],
+	"rime":[4, 2500, {"cooldown_ms": 30000}],
+	"raptor":[4, 100, {}],
+	"hail":[4, 7000, {"cooldown_ms": 30000}],
+	"undertow":[5, 50, {}],
+	"rift":[5, 250, {"radius": 600, "depth": 300, "cooldown_ms": 30000}],
+	"ballista":[5, 100, {}]
 }
 static var errors: Array[String] = []
 static var _loaded := false
@@ -76,6 +85,15 @@ static func ids(size := 0) -> Array[String]:
 			out.append(id)
 	return out
 
+static func advanced(id: String) -> bool:
+	ensure_loaded()
+	if not _rules.has(id):
+		return false
+	for material: String in _rules[id].order:
+		if HeartDB.materials().has(material):
+			return true
+	return false
+
 static func order(id: String) -> Array[String]:
 	ensure_loaded()
 	var result: Array[String] = []
@@ -100,6 +118,10 @@ static func clue(id: String) -> String:
 	ensure_loaded()
 	return I18n.t(_rules[id].hint) if _rules.has(id) else ""
 
+static func _seconds(ms: int) -> String:
+	var digits := 0 if ms % 1000 == 0 else (1 if ms % 100 == 0 else (2 if ms % 10 == 0 else 3))
+	return I18n.num(ms / 1000.0,digits)
+
 static func description(id: String) -> String:
 	ensure_loaded()
 	if not _rules.has(id):
@@ -107,11 +129,12 @@ static func description(id: String) -> String:
 	var row: Dictionary = _rules[id]
 	var power_text := I18n.num(row.power)
 	var values := {"power":power_text, "power_pct":power_text + "%"}
+	if row.desc.contains("{seconds}"):
+		values.seconds = _seconds(int(row.power))
 	for key: String in row.params:
 		var value := int(row.params[key])
 		if key.ends_with("_ms"):
-			var digits := 0 if value % 1000 == 0 else (1 if value % 100 == 0 else (2 if value % 10 == 0 else 3))
-			values[key] = I18n.num(value / 1000.0,digits)
+			values[key] = _seconds(value)
 		else:
 			values[key] = I18n.num(value)
 	return I18n.t(row.desc).format(values)

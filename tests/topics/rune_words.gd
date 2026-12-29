@@ -13,9 +13,9 @@ func _piece(id: String, word: String) -> ItemStack:
 func _test_words_config() -> void:
 	var src: Array = JSON.parse_string(FileAccess.get_file_as_string(RuneWords.PATH))
 	var issues: Array[String] = []
-	_check(RuneWords.parse(src,issues).size() == 9 and issues.is_empty() and RuneWords.errors.is_empty(), "Nine valid hidden recipes")
-	_check(RuneWords.ids(3) == ["cleave","pierce","spring"] and RuneWords.ids(4) == ["fork","ripple","plague"]
-		and RuneWords.ids(5) == ["comet","vortex","crush"] and RuneWords.ids(2).is_empty(), "Three recipes in each socket bracket")
+	_check(RuneWords.parse(src,issues).size() == 18 and issues.is_empty() and RuneWords.errors.is_empty(), "Nine basic and nine advanced hidden recipes")
+	_check(RuneWords.ids(3) == ["cleave","pierce","spring","briar","anvil","relay"] and RuneWords.ids(4) == ["fork","ripple","plague","rime","raptor","hail"]
+		and RuneWords.ids(5) == ["comet","vortex","crush","undertow","rift","ballista"] and RuneWords.ids(2).is_empty(), "Three basic and three advanced recipes in each socket bracket")
 	var a: Dictionary = src[0].duplicate(true)
 	var b: Dictionary = src[1].duplicate(true)
 	b.order = a.order

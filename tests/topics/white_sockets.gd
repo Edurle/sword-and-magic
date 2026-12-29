@@ -18,7 +18,7 @@ func _test_white_roll() -> void:
 	set_piece.set_id = "probe"
 	_check(WhiteSockets.accepts(white) and not WhiteSockets.accepts(null) and not WhiteSockets.accepts(set_piece)
 		and not WhiteSockets.accepts(ItemDB.item(IRON)) and not WhiteSockets.accepts(ItemDB.item("iron_sword")), "Sockets only fit common non-set gear")
-	_check(WhiteSockets.materials().size() == 4 and WhiteSockets.errors.is_empty() and WhiteSockets.catalog().size() == 4, "All four materials and three patterns load")
+	_check(WhiteSockets.materials().size() == 11 and WhiteSockets.errors.is_empty() and WhiteSockets.catalog().size() == 4, "Four basic and seven rare materials and all three patterns load")
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(WhiteSockets.PATH))
 	var issues: Array[String] = []
 	raw.weights[1] -= 1

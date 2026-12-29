@@ -867,6 +867,13 @@
 			"desc": "Material. What an enchanted piece of gear leaves behind when it is taken apart.",
 			"price": 40
 		},
+		{"id": "heart_briar", "name": "Thornbud", "type": "material", "rarity": "rare", "icon": "res://assets/atlas/loot_gale.png#atlas=639,291,127,127", "desc": "Rare socket material. Shift + right-click common gear to see boss sources.", "price": 110},
+		{"id": "heart_cinder", "name": "Kilnheart", "type": "material", "rarity": "rare", "icon": "res://assets/atlas/loot_guild.png#atlas=566,846,269,269", "desc": "Rare socket material. Shift + right-click common gear to see boss sources.", "price": 110},
+		{"id": "heart_storm", "name": "Volt Core", "type": "material", "rarity": "rare", "icon": "res://assets/atlas/loot_gale.png#atlas=1186,830,153,153", "desc": "Rare socket material. Shift + right-click common gear to see boss sources.", "price": 110},
+		{"id": "heart_rime", "name": "Rime Pith", "type": "material", "rarity": "rare", "icon": "res://assets/atlas/loot_relics.png#atlas=285,845,267,267", "desc": "Rare socket material. Shift + right-click common gear to see boss sources.", "price": 110},
+		{"id": "heart_gale", "name": "Sky Plume", "type": "material", "rarity": "rare", "icon": "res://assets/atlas/loot_forge.png#atlas=400,202,190,190", "desc": "Rare socket material. Shift + right-click common gear to see boss sources.", "price": 110},
+		{"id": "heart_dusk", "name": "Dusk Pearl", "type": "material", "rarity": "rare", "icon": "res://assets/atlas/loot_relics.png#atlas=608,360,184,184", "desc": "Rare socket material. Shift + right-click common gear to see boss sources.", "price": 110},
+		{"id": "heart_dust", "name": "Time Sand", "type": "material", "rarity": "rare", "icon": "res://assets/atlas/loot_guild.png#atlas=1150,911,210,210", "desc": "Rare socket material. Shift + right-click common gear to see boss sources.", "price": 110},
 		{
 			"id": "soul_essence",
 			"name": "Soul Essence",

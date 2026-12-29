@@ -19,6 +19,9 @@ func _loot_matches(map: WorldMapUI, job: String) -> bool:
 	var extra := HuntDB.single(dungeon.id, job)
 	if extra != "":
 		expected.append(extra)
+	var heart := HeartDB.material_for(dungeon.id)
+	if heart != "":
+		expected.append(heart)
 	var ids: Array[String] = []
 	var labels: Array[String] = []
 	for child in map._loot_row.get_children():

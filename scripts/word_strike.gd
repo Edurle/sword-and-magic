@@ -3,6 +3,7 @@ extends RefCounted
 ## 白装符文之语的命中效果。只采集原生直击前的状态，扣血后才结算。
 ## 触发冷却按词独立，换装不能刷新。坠星锁定命中时的地面坐标，不持有受害者节点。
 const CONTAGIOUS := ["poison", "burn", "bleed"]
+const AILMENTS := {"briar":"root", "rime":"freeze", "hail":"frost"}
 var _room: Arena
 var _ready := {}
 var _pending := {}
@@ -34,45 +35,84 @@ func before_hit(p: Player, target: Monster, hit: Hitbox, airborne: bool) -> Dict
 	if p.arena != _room:
 		clear()
 		_room = p.arena
-	var spring := _power(p,"spring") if not target.ailments.is_empty() else 0
-	var plague := _power(p,"plague") if not target.ailments.is_empty() else 0
-	var comet := _power(p,"comet") if airborne and _pending.is_empty() else 0
-	if spring <= 0 and plague <= 0 and comet <= 0:
+	# 横扫和分路弹共用命中表。在另一名敌人身上由本段传播的新异常，要等下一段才能作为条件。
+	var prior: Dictionary = hit.victims.get(&"word_prior",{}).get(target,target.ailments)
+	var powers := {}
+	var allowed := ["relay"]
+	if airborne and _pending.is_empty():
+		allowed.append("comet")
+	if target.break_left() > 0:
+		allowed.append("rift")
+	if not prior.is_empty():
+		allowed.append("spring")
+		if prior.has("poison") or prior.has("burn") or prior.has("bleed"):
+			allowed.append("plague")
+		if (prior.has("poison") or prior.has("bleed")) and not prior.has("root"):
+			allowed.append("briar")
+		if prior.has("frost") and not prior.has("freeze"):
+			allowed.append("rime")
+		if prior.has("shock") and not prior.has("frost"):
+			allowed.append("hail")
+	for id: String in allowed:
+		var power := _power(p,id)
+		if power > 0:
+			powers[id] = power
+	if powers.is_empty():
 		return {}
 	var kinds: Array[String] = []
-	if plague > 0:
+	if powers.has("plague"):
 		for key: String in CONTAGIOUS:
-			if target.has_ailment(key):
+			if prior.has(key):
 				kinds.append(key)
-	return {"spring":spring,"plague":plague,"comet":comet,"kinds":kinds,
-		"origin":target.global_position,"magic":move.magic,"skill":move.skill}
+	return {"powers":powers, "kinds":kinds, "victims":hit.victims,
+		"center":target.global_position, "magic":move.magic, "skill":move.skill}
 
 func landed(p: Player, target: Monster, snapshot: Dictionary) -> void:
 	if snapshot.is_empty() or _room != p.arena or p.is_dead() or p.input_locked:
 		return
-	if snapshot.spring > 0 and p.mp < p.max_mp:
-		p.mp = minf(p.max_mp,p.mp + ceili(p.max_mp*snapshot.spring/100.0))
+	var powers: Dictionary = snapshot.powers
+	if powers.has("spring") and p.mp < p.max_mp:
+		p.mp = minf(p.max_mp,p.mp + ceili(p.max_mp*powers.spring/100.0))
 		_consume("spring")
 		_note(p,"spring",snapshot.skill)
-	for key: String in snapshot.kinds:
-		var other := _nearest(p,target,snapshot.origin,key)
+	if powers.has("plague"):
+		_spread(p,target,snapshot,"plague",snapshot.kinds)
+	if powers.has("relay"):
+		_spread(p,target,snapshot,"relay",["shock"])
+	for id: String in AILMENTS:
+		var key: String = AILMENTS[id]
+		if not powers.has(id) or target.is_dead() or target.has_ailment(key):
+			continue
+		# 沿用技能异常的抗性、等级差、霸体与控场保护。抵抗同样消耗尝试，不在一次横扫中反复掷。
+		_consume(id)
+		if GearAilments._inflict(p,target,key,powers[id]/1000.0):
+			_note(p,id,snapshot.skill)
+	if powers.has("rift"):
+		_consume("rift")
+		_burst(p,"rift",snapshot,powers.rift)
+	if powers.has("comet"):
+		_consume("comet")
+		_pending = {"center":snapshot.center,"skill":snapshot.skill,"magic":snapshot.magic,
+			"power":powers.comet,"left":RuneWords.param("comet","delay_ms")/1000.0}
+		FxDB.spawn(_room,_room.to_local(snapshot.center)-Vector2(0,44),"glint")
+
+func _spread(p: Player, target: Monster, snapshot: Dictionary, id: String, kinds: Array) -> void:
+	for key: String in kinds:
+		var other := _nearest(p,target,snapshot.center,key,RuneWords.param(id,"range"))
 		if other == null:
 			continue
 		# 只对最近一名合适的目标掷一次抗性。抵抗成功也不换另一种异常或换人再掷。
-		_consume("plague")
-		var seconds := RuneWords.param("plague","duration_ms") / 1000.0
-		if GearAilments._inflict(p,other,key,seconds,snapshot.plague):
-			_note(p,"plague",snapshot.skill)
-		break
-	if snapshot.comet > 0:
-		_consume("comet")
-		_pending = {"center":snapshot.origin,"skill":snapshot.skill,"magic":snapshot.magic,
-			"power":snapshot.comet,"left":RuneWords.param("comet","delay_ms")/1000.0}
-		FxDB.spawn(_room,_room.to_local(snapshot.origin)-Vector2(0,44),"glint")
+		_consume(id)
+		var prior: Dictionary = snapshot.victims.get_or_add(&"word_prior",{})
+		if not prior.has(other):
+			prior[other] = other.ailments.duplicate()
+		var seconds := RuneWords.param(id,"duration_ms") / 1000.0
+		if GearAilments._inflict(p,other,key,seconds,snapshot.powers[id]):
+			_note(p,id,snapshot.skill)
+		return
 
 ## 同种异常不覆盖，按异常的物理 / 魔法类型判断护盾。完全免疫者不参与选取。
-static func _nearest(p: Player, source: Monster, center: Vector2, key: String) -> Monster:
-	var radius := RuneWords.param("plague","range")
+static func _nearest(p: Player, source: Monster, center: Vector2, key: String, radius: int) -> Monster:
 	var best := float(radius*radius)
 	var found: Monster
 	var def := AilmentDB.ailment(key)
@@ -106,20 +146,20 @@ func advance(p: Player, delta: float) -> void:
 	if _pending.left <= 0.000001:
 		var strike := _pending
 		_pending = {}
-		_burst(p,strike)
+		_burst(p,"comet",strike,strike.power)
 
 ## 重击的停顿与震屏沿用技能档。中性爆震只判定一次，不附带触发技能的属性、异常或职业资源。
-static func _burst(p: Player, strike: Dictionary) -> void:
-	var fx := FxDB.effect("noon")
+static func _burst(p: Player, id: String, strike: Dictionary, power: int) -> void:
+	var fx := FxDB.effect("brace" if id == "rift" else "noon")
 	var duration := float(fx.frames)/float(fx.fps)
 	var impact: Dictionary = SkillDB._impacts.get("heavy",{})
 	var blast := AttackDef.make({"kind":AttackDef.Kind.FIELD,"skill":strike.skill,"magic":strike.magic,
-		"radius":Vector2(RuneWords.param("comet","radius"),RuneWords.param("comet","depth")),
-		"branch":true,"affix_hit":true,"pulse_only":true,"damage":strike.power,"impact":impact,
+		"radius":Vector2(RuneWords.param(id,"radius"),RuneWords.param(id,"depth")),
+		"branch":true,"affix_hit":true,"pulse_only":true,"damage":power,"impact":impact,
 		"hitstop":impact.get("stop",0.0),"knockback":0.0,"stun":0.10,"field_time":duration,"interval":duration+1.0,"visual":fx})
 	var field := Field.open(p.arena,p,blast,strike.center)
 	var box := Necklace.NeutralHit.new(p,blast,field)
 	box.once = true
 	box.area = true
 	field.hitboxes[0] = box
-	_note(p,"comet",strike.skill)
+	_note(p,id,strike.skill)

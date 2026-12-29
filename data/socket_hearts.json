@@ -1,0 +1,12 @@
+{
+	"rates": [[10,15,20,25],[16,24,32,40]],
+	"materials": [
+		{"id": "heart_briar", "stat": "hp", "value": 24, "color": "97e686", "sources": ["forest_trail", "poison_marsh"]},
+		{"id": "heart_cinder", "stat": "str", "value": 3, "color": "ff9752", "sources": ["ashen_plain", "caldera"]},
+		{"id": "heart_storm", "stat": "int", "value": 3, "color": "ffe069", "sources": ["tower_base", "tower_summit"]},
+		{"id": "heart_rime", "stat": "mp", "value": 20, "color": "86eafa", "sources": ["frostwhisper_wood", "aurora_summit"]},
+		{"id": "heart_gale", "stat": "move_speed", "value": 1, "color": "59edbb", "sources": ["chainway", "sunset_terrace"]},
+		{"id": "heart_dusk", "stat": "mdef", "value": 8, "color": "c895ff", "sources": ["sunken_crypt", "ancient_ruins"]},
+		{"id": "heart_dust", "stat": "def", "value": 8, "color": "eebb68", "sources": ["quicksand_ruins", "spacetime_rift"]}
+	]
+}

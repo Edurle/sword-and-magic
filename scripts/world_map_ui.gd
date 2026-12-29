@@ -754,6 +754,13 @@ func _refresh_loot() -> void:
 			_loot_caption(title, I18n.f("Boss %d%%", [rate.boss]), WardrobeTrim.LIGHT)
 		var note := I18n.f("Normal %d%% · Elite %d%% · Boss %d%%", [rate.normal, rate.elite, rate.boss]) if _dungeon.elite_rooms > 0 else I18n.f("Normal %d%% · Boss %d%%", [rate.normal, rate.boss])
 		_hunt_item(piece, title, note, _loot_row)
+	# 限定镶材与装备、散件各自独立结算。预览直接读取正式概率表。
+	var heart := HeartDB.material_for(_dungeon.id)
+	if heart != "" and _difficulty != null:
+		var rate := I18n.f("Boss %d%%", [HeartDB.chance(_dungeon.id,_difficulty.index)])
+		var title := I18n.t(ItemDB.item(heart).display_name)
+		_hunt_item(heart, rate, I18n.t(_difficulty.display_name), _loot_row)
+		_loot_caption(title, rate, Color(HeartDB.materials()[heart].color))
 	_loot.visible = _trophy_row.visible or _loot_row.get_child_count() > 0 or _hunt_row.visible
 
 ## 首领专属按实际关卡查，不能按多个首领共用的怪物模板查。整行共用一个悬停区。

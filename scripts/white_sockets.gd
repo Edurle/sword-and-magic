@@ -14,6 +14,8 @@ static func ensure_loaded() -> void:
 		return
 	_loaded = true
 	_rules = parse(JSON.parse_string(FileAccess.get_file_as_string(PATH)), errors)
+	if not _rules.is_empty():
+		_rules.materials.merge(HeartDB.materials())
 	for message in errors:
 		push_warning("WhiteSockets: " + message)
 
@@ -21,7 +23,7 @@ static func parse(raw: Variant, issues: Array[String]) -> Dictionary:
 	if not raw is Dictionary or not raw.get("weights") is Array or raw.weights.size() != 3 \
 			or not raw.get("materials") is Dictionary or raw.materials.size() != 4 \
 			or not raw.get("recipes") is Dictionary or raw.recipes.size() != RECIPES.size() or raw.size() != 3:
-		issues.append("配置应包含三档孔位权重、四种材料和三种排列奖励")
+		issues.append("配置应包含三档孔位权重、四种基础材料和三种排列奖励")
 		return {}
 	var total := 0
 	for weight: Variant in raw.weights:
