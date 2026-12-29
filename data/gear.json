@@ -87,6 +87,7 @@
 	},
 	"affix": {
 		"variable": {
+			"surges": {"dodge_ms": 3000, "hp_pct": 35, "hits": 5, "chain_ms": 2000},
 			"pacts": {"cooldown_pct": 35, "life_pct": 4, "slope_milli": 220},
 			"lines": {
 				"common": [80,20],
@@ -96,6 +97,8 @@
 				"legendary": [0,0,0,80,20]
 			},
 			"prefixes": {
+				"surge_area": "Cornered",
+				"surge_dodge": "Fleeting",
 				"pact_steady": "Evenhanded",
 				"pact_slow": "Heavy-edged",
 				"art_finish": "Decisive",
@@ -119,6 +122,7 @@
 				"ailment_resist": "Steadfast"
 			},
 			"suffixes": {
+				"surge_chain": "of Onslaught",
 				"pact_split": "of Splinters",
 				"pact_life": "of Lifeburn",
 				"art_crit": "of Pursuit",
@@ -149,6 +153,9 @@
 				{"id": "pact_steady", "stat": "pact_steady", "min": 19, "max": 28, "weight": 1.6, "slots": ["weapon", "necklace", "bracelet", "bottom"]},
 				{"id": "pact_life", "stat": "pact_life", "min": 18, "max": 28, "weight": 1.6, "slots": ["weapon", "belt", "shoes", "ring", "support"]},
 				{"id": "pact_split", "stat": "pact_split", "min": 55, "max": 70, "weight": 1.6, "slots": ["weapon", "ring", "earring", "support", "magic_stone"]},
+				{"id": "surge_dodge", "stat": "surge_dodge", "min": 45, "max": 70, "weight": 1.6, "slots": ["weapon", "shoes", "belt", "earring", "title"]},
+				{"id": "surge_area", "stat": "surge_area", "min": 30, "max": 50, "weight": 1.6, "slots": ["weapon", "shoulder", "top", "bottom", "magic_stone"]},
+				{"id": "surge_chain", "stat": "surge_chain", "min": 55, "max": 90, "weight": 1.6, "slots": ["weapon", "ring", "necklace", "bracelet", "support"]},
 				{"id": "steel_edge", "stat": "basic", "min": 3, "max": 9, "weight": 9, "slots": ["weapon", "ring", "bracelet"]},
 				{"id": "spellweave", "stat": "skill", "min": 2, "max": 5, "weight": 7, "slots": ["weapon", "support", "title"]},
 				{"id": "rend", "stat": "crit_dmg", "min": 3, "max": 9, "weight": 7, "slots": ["weapon", "ring", "necklace", "earring"]},

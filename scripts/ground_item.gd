@@ -113,7 +113,7 @@ func picture_size() -> Vector2:
 		limit = ICON if def.slot == "weapon" else 62.0
 	return fit_size(pic.get_size(), limit, true)
 
-## 秘技、代价两种散件在地面就能辨认，保留稀有度色和装备原名。
+## 秘技、代价和触发散件在地面就能辨认，保留稀有度色和装备原名。
 func _caption_suffix() -> String:
 	if stack.count > 1:
 		return " ×" + I18n.num(stack.count)
@@ -121,7 +121,9 @@ func _caption_suffix() -> String:
 	for line in stack.affixes:
 		var key := str(GearDB.affix_entry(str(line.get("id",""))).get("stat",""))
 		var tag := ""
-		if key in PactAffixes.KEYS:
+		if key in SurgeRules.KEYS:
+			tag = I18n.t("Triggered")
+		elif key in PactAffixes.KEYS:
 			tag = I18n.t("Pact")
 		elif ArtAffixes.special(key):
 			tag = I18n.t("Rare technique")

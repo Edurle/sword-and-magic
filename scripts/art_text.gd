@@ -54,6 +54,9 @@ static func search_terms(def: ItemDef, job: String) -> String:
 	var terms := PackedStringArray()
 	for entry in GearDB.affix_pool_for(def):
 		var key: String = entry.stat
+		if key in SurgeRules.KEYS:
+			terms.append(SurgeText.search(key))
+			continue
 		if key in PactAffixes.KEYS:
 			terms.append(PactText.search(key))
 			continue

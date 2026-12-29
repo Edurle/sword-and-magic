@@ -56,14 +56,14 @@ func _test_art_roll() -> void:
 		if stats.has("art_crit") and stats.has("art_point") or stats.has("art_echo") and stats.has("art_edge"):
 			matching = true
 	_check(matching and found.size() == 6, "ART: rank plus matching trigger can coexist on the same actual drop")
-	var common := _roll("training_sword",3237)
-	var sword := _roll("iron_sword",38723)
-	_check(common.affix_stats() == {"art_point":2.0,"art_crit":37.0} and sword.affix_stats() == {"art_edge":2.0,"art_echo":36.0}, "ART: low rarity weapons can hit the two complementary pairs")
+	var common := _roll("training_sword",40019)
+	var sword := _roll("iron_sword",29344)
+	_check(common.affix_stats() == {"art_point":2.0,"art_crit":24.0} and sword.affix_stats() == {"art_edge":2.0,"art_echo":36.0}, "ART: low rarity weapons can hit the two complementary pairs")
 	_check(GearDB.rolled_name(sword).contains(I18n.t("Moonlit")) and GearDB.rolled_name(sword).contains(I18n.t("of Reprise")), "ART: technique names travel on low-tier gear")
 	_check(GearDB.affix_range(GearDB.affix_entry("art_edge"),60) == Vector2i(1,2) and GearDB.affix_range(GearDB.affix_entry("art_crit"),60) == Vector2i(24,46) and GearDB.affix_range(GearDB.affix_entry("art_echo"),60) == Vector2i(27,48), "ART: special bounds never scale with base level")
 
 func _test_art_save() -> void:
-	var gear := _roll("iron_sword",38723)
+	var gear := _roll("iron_sword",29344)
 	var i := -1
 	for j in gear.affixes.size():
 		if gear.affixes[j].id == "art_echo":
@@ -96,7 +96,7 @@ func _test_art_totals() -> void:
 	_check(ArtAffixes.power(stats,"art_echo") == 80 and ArtAffixes.power(stats,"art_crit") == 75 and ArtAffixes.power(stats,"art_point") == 0, "ART: repeat and pursuit use distinct ceilings and never go negative")
 	_check(ArtAffixes.bonus(stats,"archer","pin_feather") == 3 and ArtAffixes.bonus(stats,"archer","moon_hook") == 0 and ArtAffixes.bonus(stats,"archer","") == 0, "ART: class-specific rank is capped and not shared with another job")
 	var inv := Inventory.new()
-	var weapon := _roll("iron_sword",38723)
+	var weapon := _roll("iron_sword",29344)
 	var ring := ItemStack.new(ItemDB.item("copper_ring"))
 	ring.affixes = [{"id":"art_edge","value":1}]
 	inv.equipped.weapon = weapon
@@ -117,7 +117,7 @@ func _test_art_text() -> void:
 	_check(lines.size() == GearDB.affix_pool_for(sword).size() and pool.contains("Thunder Strike rank +1–+2") and pool.contains("Gear cap +3"), "ART: the catalog names the target, range and maximum")
 	_check(pool.contains("Echo · Thunder Strike 27–48%") and pool.contains("First affix 48%") and pool.contains("On crit · Fire Bolt 24–46%"), "ART: triggered damage uses a coefficient and actual first-line guarantee")
 	_check(ArtText.label("art_edge","archer") == "Woodland Arrow rank" and ArtText.label("crit","archer") == ItemDB.stat_name("crit"), "ART: only technique labels switch with the viewer")
-	var gear := _roll("iron_sword",38723)
+	var gear := _roll("iron_sword",29344)
 	var title := " ".join(TrialText._extras(gear.to_save(),job))
 	_check(title.contains("Thunder Strike rank +2") and title.contains("Echo · Thunder Strike 36%"), "ART: trial history formats the recorded job, not a generic key")
 	_check(ArtText.hint("art_crit").contains("2 s") and ArtText.hint("art_crit").contains("75%") and ArtText.hint("art_echo").contains("80%"), "ART: trigger explanations state cooldown and ceilings")
@@ -132,7 +132,7 @@ func _test_art_view() -> void:
 	var g := _game(main)
 	var p := g.player
 	var items: CanvasLayer = main.get_node("ItemUI")
-	var s := _roll("iron_sword",38723)
+	var s := _roll("iron_sword",29344)
 	var inv := p.inventory
 	inv.add_stack(s)
 	items.show_item_tooltip(s.def,"","",s)

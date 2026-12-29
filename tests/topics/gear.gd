@@ -831,7 +831,7 @@ func _test_affix_config() -> void:
 			out.append(str(e["id"]))
 		return out
 	var everywhere := PackedStringArray(["vigor", "mana", "might", "wisdom", "hawk_eye", "keen", "shadow"])
-	_check(GearDB._affix_pool.size() == 46 and GearDB.affix_entry("vigor") == {"id": "vigor", "stat": "hp", "min": 10, "max": 30, "per_level": 4, "weight": 10.0, "slots": [], "rarities": []}
+	_check(GearDB._affix_pool.size() == 49 and GearDB.affix_entry("vigor") == {"id": "vigor", "stat": "hp", "min": 10, "max": 30, "per_level": 4, "weight": 10.0, "slots": [], "rarities": []}
 		and GearDB.affix_entry("gale")["slots"] == ["shoes", "belt", "title"] and GearDB.affix_entry("gale")["per_level"] == 0 and GearDB.affix_entry("ember")["slots"] == ["weapon", "necklace", "ring", "magic_stone"]
 		and GearDB.affix_entry("haste")["rarities"] == ["epic", "legendary"] and GearDB.affix_entry("haste")["weight"] == 5.0 and GearDB.affix_entry("nope").is_empty(),
 		"AFFIX CONFIG: the pool reads in order - an entry is its stat, its range, what each level adds, its weight and the slots / rarities it is limited to (nothing written = anywhere); what is not there is an empty entry")
@@ -965,7 +965,7 @@ func _test_affix_config() -> void:
 		"AFFIX VALIDATION: locks written in the config win where they apply and are pulled into 0 ~ lines - 1 (a legendary may lock three of four whatever it says, a rare none here, an epic falls back to all but one); the default scale serves rarities with none of their own, a piece of a rarity without lines still costs nothing")
 	GearDB._reset()
 	GearDB.ensure_loaded()
-	_check(GearDB.errors.is_empty() and GearDB.affix_lines(blade) == 3 and GearDB._affix_pool.size() == 46 and GearDB.affix_lock_limit(three) == 2 and GearDB._affix_locks.is_empty() and GearDB.affix_reroll_cost(blade) == {"gold": 120, "materials": {"element_shard": 3}},
+	_check(GearDB.errors.is_empty() and GearDB.affix_lines(blade) == 3 and GearDB._affix_pool.size() == 49 and GearDB.affix_lock_limit(three) == 2 and GearDB._affix_locks.is_empty() and GearDB.affix_reroll_cost(blade) == {"gold": 120, "materials": {"element_shard": 3}},
 		"AFFIX VALIDATION: the real rules load again after the small tables - and the locks written for the small ones are gone with them")
 	var sabre_locks := ItemStack.new(sabre)
 	sabre_locks.affixes = [{"id": "vigor", "value": 1}, {"id": "mana", "value": 1}, {"id": "might", "value": 1}, {"id": "wisdom", "value": 1}]
@@ -1155,7 +1155,7 @@ func _test_affix_rules() -> void:
 	_check(short.size() == 3 and GearDB._stat_of(str(short[0]["id"])) == "hp" and GearDB._stat_of(str(short[2]["id"])) == "hp", "AFFIX RULES: when the pool is too small to keep stats apart, a piece still gets its count - three lines of the only entry there is")
 	GearDB._reset()
 	GearDB.ensure_loaded()
-	_check(GearDB.errors.is_empty() and GearDB._affix_pool.size() == 46 and not GearDB._affix_repeat and GearDB._affix_locks.is_empty(), "AFFIX RULES: the real rules load again after the probes")
+	_check(GearDB.errors.is_empty() and GearDB._affix_pool.size() == 49 and not GearDB._affix_repeat and GearDB._affix_locks.is_empty(), "AFFIX RULES: the real rules load again after the probes")
 
 	# ---- 变换: 锁着的不换, 没锁的每条换一条新的(避开自己原来的属性和别的行的), 换了几条照数
 	var piece := ItemStack.new(blade)

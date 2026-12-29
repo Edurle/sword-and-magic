@@ -620,6 +620,12 @@ func _show_tooltip(view: SkillSlot) -> void:
 			_row(line["label"], line["text"], UiKit.GOOD)
 		if rank > 0 and def.type == SkillDef.Type.ATTACK:
 			_pact_rows(def)
+			var key := "surge_area"
+			if player.stat_bonuses.has(key) and PactAffixes._damaging(def):
+				var ready := SurgeArea.active(player,def)
+				var cap := floori(player.max_hp*GearDB.surge_rule("hp_pct")/100.0)
+				var text := I18n.f("Depth +%d%% after cost",[int(player.stat_bonuses[key])]) if ready else I18n.f("After cost ≤%d HP",[cap])
+				_row(ItemDB.stat_name(key),text,SurgeText.TINT if ready else UiKit.HINT)
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
 		_row(I18n.t("Based on"), I18n.t("Magic attack") if def.magic else I18n.t("Attack power"), UiKit.TEXT)

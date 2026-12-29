@@ -89,6 +89,7 @@ static var _disassemble: Dictionary = {}       ## 稀有度 id -> [{"id", "min",
 ##   _affix_gold / _affix_materials / _affix_rarity   变换的花费(写法同强化的花费, 没有 per_plus)
 ##   _affix_locks      稀有度 id -> 最多锁几条(没写的稀有度 = 条数 - 1)
 ## 代价配置无效时停用整组，避免给玩家发放不需要付出代价的加成。
+static var _surges: Dictionary = {}
 static var _pacts: Dictionary = {}
 static var _variation := VariableAffixes.new()
 static var _affix_count: Dictionary = {}
@@ -137,6 +138,7 @@ static func _reset() -> void:
 	_disassemble.clear()
 	_variation = VariableAffixes.new()
 	_pacts.clear()
+	_surges.clear()
 	_affix_count.clear()
 	_affix_pool.clear()
 	_affix_repeat = false
@@ -562,8 +564,10 @@ static func _parse_variable(data: Variant) -> void:
 	if not data is Dictionary:
 		_fail("affix.variable 必须是一个对象")
 		return
-	_check_keys(data, ["lines", "prefixes", "suffixes", "pool", "pacts"], "affix.variable")
+	_check_keys(data, ["lines", "prefixes", "suffixes", "pool", "pacts", "surges"], "affix.variable")
 	_variation.parse(data, _fail)
+	if data.has("surges"):
+		_surges = SurgeRules.parse(data.surges, _fail)
 	if data.has("pacts"):
 		_pacts = PactAffixes.parse(data.pacts, _fail)
 	if not data.get("pool", []) is Array:
@@ -574,6 +578,10 @@ static func _parse_variable(data: Variant) -> void:
 		_parse_affix_entry(entry)
 		if _affix_pool.size() > before:
 			var row := _affix_pool.back() as Dictionary
+			if row.stat in SurgeRules.KEYS and (_surges.is_empty() or row.per_level != 0 or row.max > 100):
+				_fail("%s 需要有效的条件配置和不超过 100 的固定区间" % row.id)
+				_affix_pool.pop_back()
+				continue
 			if row.stat in PactAffixes.KEYS and (_pacts.is_empty() or row.per_level != 0 or row.max >= 100):
 				_fail("%s 需要有效的代价配置，固定区间上限须小于 100" % row.id)
 				_affix_pool.pop_back()
@@ -801,6 +809,10 @@ static func affix_count(rarity: String) -> int:
 	return int(_affix_count.get(rarity, 0))
 
 ## 基础品质和前后缀只用于散件。史诗与套装沿用计数表、普通词条池和原生属性。
+static func surge_rule(key: String) -> int:
+	ensure_loaded()
+	return int(_surges.get(key, 0))
+
 static func pact_rule(key: String) -> int:
 	ensure_loaded()
 	return int(_pacts.get(key, 0))
@@ -858,7 +870,7 @@ static func affix_caption(line: Dictionary, def: ItemDef, job := "") -> String:
 		return text
 	var e := affix_entry(str(line.id))
 	var bounds := affix_range(e, def.level)
-	if e.stat in PactAffixes.KEYS:
+	if e.stat in PactAffixes.KEYS or e.stat in SurgeRules.KEYS:
 		return "%s  [%d–%d]" % [text, bounds.x, bounds.y]
 	var tag := I18n.t("Rare technique") if ArtAffixes.special(e.stat) else affix_side(e)
 	return "%s · %s  [%s–%s]" % [tag, text, I18n.num(bounds.x), I18n.num(bounds.y)]
@@ -955,6 +967,8 @@ static func affix_line_text(line: Dictionary, job := "") -> String:
 	var e := affix_entry(str(line.get("id", "")))
 	if e.is_empty():
 		return ""
+	if e.stat in SurgeRules.KEYS:
+		return SurgeText.line(e.stat, I18n.num(int(line.get("value",0))))
 	if e.stat in PactAffixes.KEYS:
 		return PactText.line(e.stat, I18n.num(int(line.get("value", 0))))
 	return "%s %s" % [ArtText.label(e.stat, job), ArtText.value(e.stat, int(line.get("value", 0)))]

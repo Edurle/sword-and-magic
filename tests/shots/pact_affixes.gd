@@ -25,14 +25,14 @@ func _capture_pact_affixes() -> void:
 		inv.add(ItemDB.item("element_shard"),32)
 		await _step(190)
 		var spec: Array = {
-			"sorceress":["knight_blade",695,"thunder_strike","pact_life"],
-			"archer":["knight_blade",158,"pin_feather","pact_split"],
-			"steamwright":["iron_bracer",135,"steam_bolt","pact_steady"],
-			"warrioress":["training_sword",135,"moon_hook","pact_slow"]
+			"sorceress":["knight_blade",1579,"thunder_strike","pact_life"],
+			"archer":["knight_blade",2857,"pin_feather","pact_split"],
+			"steamwright":["iron_bracer",4214,"steam_bolt","pact_steady"],
+			"warrioress":["training_sword",1726,"moon_hook","pact_slow"]
 		}[role]
 		var id: String = spec[2]
 		if role == "steamwright":
-			var other := _add(inv,_roll("training_sword",3237))
+			var other := _add(inv,_roll("training_sword",40019))
 			inv.equip_from(other)
 			id = ArtAffixes.target("art_crit",role)
 		var piece := _roll(spec[0],spec[1])

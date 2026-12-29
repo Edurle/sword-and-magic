@@ -1425,13 +1425,13 @@ func _can_finish(hitbox: Hitbox, pierce: bool) -> bool:
 ## 这是不管护盾的伤害: 护盾的吸收不在这一步里算, 扣 HP 之前先从盾值里扣(见 _absorb; 盾吸收的是减免之后的数)
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点); 伤害减免也一样(最多减到配置的上限, 不到 100%)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
-	var damage := _hit_damage(hitbox, _can_finish(hitbox, false))
+	var damage := _hit_damage(hitbox, _can_finish(hitbox, false), SurgeDodge.bonus(self,hitbox,false))
 	return _critical_damage(hitbox,damage) if crit and PactAffixes.allows_crit(hitbox.attacker) else damage
 
 func _critical_damage(hitbox: Hitbox, base: int) -> int:
 	return maxi(2, roundi(float(base) * hitbox.attacker.crit_multiplier())) if base > 0 else 0
 
-func _hit_damage(hitbox: Hitbox, finish: bool) -> int:
+func _hit_damage(hitbox: Hitbox, finish: bool, slip := 0) -> int:
 	var raw := hitbox.damage()
 	if raw <= 0:
 		return 0
@@ -1454,6 +1454,8 @@ func _hit_damage(hitbox: Hitbox, finish: bool) -> int:
 	if hitbox.counters.has(self) and hitbox.counters[self].bonus > 0:
 		damage = maxi(1,roundi(damage*(1.0+hitbox.counters[self].bonus/100.0)))
 	damage = PactAffixes.direct(hitbox, damage)
+	if slip > 0:
+		damage = roundi(damage * (100 + slip) / 100.0)
 	# 伤害减免(任务 79): 自己的减免乘上去, 在背击 / 浮空的后面、暴击的前面(减免 0 的时候乘数是 1, 数不变)
 	return reduce_damage(damage)
 
@@ -1473,7 +1475,9 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	wake_up()   # 睡着的挨了一下就醒(任务 83, 见 wake_up)
 	var def := hitbox.def
 	var finish := _can_finish(hitbox, pierce)
-	var damage := _hit_damage(hitbox, finish)
+	# 同个判定可以击中多人。只在结算命中的路径消耗掠影，伤害预览、护盾和落空保留。
+	var slip := SurgeDodge.bonus(self,hitbox,pierce)
+	var damage := _hit_damage(hitbox, finish, slip)
 	var stone := StarImpact.bloodstone(attacker)
 	var wounded := false
 	if crit and stone.is_empty() and PactAffixes.steady(attacker) == 0:
@@ -1494,6 +1498,9 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	var lost := _absorb(def.magic, damage, pierce)
 	hp -= lost
 	if lost > 0:
+		if slip > 0:
+			(hitbox.attacker as Player).surge_dodge.clear()
+			(hitbox.attacker as Player).note_surge("surge_dodge",def.skill)
 		injured.emit()
 		# 破盾当次即使有溢出伤害也不叠层。成功穿透魔盾则按未受阻的直击计算。
 		if not stone.is_empty() and hp > 0 and lost == damage and attacker is Player and self is Monster:

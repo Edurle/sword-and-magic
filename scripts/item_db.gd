@@ -98,6 +98,10 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 ## art_ 开头的秘技按职业链绑定攻击技能，由 ArtAffixes 限制装备总加成。
 ## pact_ 开头的散件只取同类最高值，散射数值为每发保留的威力。其余三项为伤害加成。
 const STAT_INFO := {
+	# 条件词缀同名取最高，数值为闪避增伤、纵深加成和追击倍率。
+	"surge_dodge": {"name": "Slipstream", "kind": "pct"},
+	"surge_area": {"name": "Last Stand", "kind": "pct"},
+	"surge_chain": {"name": "Onslaught", "kind": "pct"},
 	"pact_slow": {"name": "Heavy Edge", "kind": "pct"},
 	"pact_steady": {"name": "Evenhanded", "kind": "pct"},
 	"pact_life": {"name": "Lifeburn", "kind": "pct"},

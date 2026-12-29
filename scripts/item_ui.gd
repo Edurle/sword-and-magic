@@ -667,7 +667,9 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 				text += "  ·  " + I18n.t("locked")
 			var tint_line := UiKit.AFFIX
 			var key := str(GearDB.affix_entry(line.id).get("stat", ""))
-			if key in PactAffixes.KEYS:
+			if key in SurgeRules.KEYS:
+				tint_line = SurgeText.TINT
+			elif key in PactAffixes.KEYS:
 				tint_line = PactText.TINT
 			elif ArtAffixes.special(key):
 				tint_line = Color("d6b2ff")
@@ -750,16 +752,13 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 			note.custom_minimum_size.x = 314
 			note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_tt_extra.show()
-	for line in PactText.notes(stack, player):
-		var info := UiKit.label(line, PactText.TINT, 12, _tt_extra)
-		info.custom_minimum_size.x = 314
-		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_tt_extra.show()
-	for line in ArtText.notes(stack, player):
-		var info := UiKit.label(line, Color("d6b2ff"), 12, _tt_extra)
-		info.custom_minimum_size.x = 314
-		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_tt_extra.show()
+	# 特殊行统一换行，避免复合散件把装备比较挤出窗口。
+	for group: Array in [[SurgeText.notes(stack),SurgeText.TINT], [PactText.notes(stack,player),PactText.TINT], [ArtText.notes(stack,player),Color("d6b2ff")]]:
+		for line: String in group[0]:
+			var info := UiKit.label(line,group[1],12,_tt_extra)
+			info.custom_minimum_size.x = 314
+			info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_tt_extra.show()
 	for line in extra:
 		UiKit.label(line, UiKit.TEXT, 13, _tt_extra)
 	if _comparison != null:

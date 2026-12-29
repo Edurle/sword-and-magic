@@ -167,6 +167,7 @@ func _ready() -> void:
 	game.player.star_guarded.connect(_on_star_guarded)
 	game.player.countered.connect(_on_countered)
 	game.player.reversal.perfect.connect(_on_perfect)
+	game.player.surge_chain.fired.connect(_on_chain_burst)
 	game.player.counter.noted.connect(_on_counterplay)
 	game.player.drive_landed.connect(_on_drive_landed)
 	game.player.arts.feedback.connect(_on_gear_feedback)
@@ -260,6 +261,10 @@ func _on_counterplay(key: String, at: Vector2, _target: String, bonus: int, _ms:
 	var label := FloatingText.spawn(fx_layer,at,text,Color("ffda83"),20)
 	label.ribbon = true
 	label.z_index = 1
+
+func _on_chain_burst() -> void:
+	var key := "surge_chain"
+	FloatingText.spawn(fx_layer,game.player.global_position+Vector2(0,-130),ItemDB.stat_name(key),SurgeCue.COLORS[key],17)
 
 func _on_perfect(block: bool) -> void:
 	var p := game.player

@@ -41,7 +41,7 @@ func _test_pact_rules() -> void:
 func _test_pact_roll() -> void:
 	var saw := {}
 	var blocked := true
-	var low := _roll("training_sword",135)
+	var low := _roll("training_sword",1726)
 	_check(low.affix_stats() == {"pact_slow":30.0} and GearDB.affix_perfect(low.affixes[0],low.def), "PACT: a common starter base can roll a perfect damage pact")
 	for i in 400:
 		var stats := _roll("moonlit_sabre",i).affix_stats()
@@ -55,12 +55,12 @@ func _test_pact_roll() -> void:
 	for key: String in ["crit","crit_dmg","mcrit","art_crit"]:
 		blocked = blocked and PactAffixes.conflicts("pact_steady",{key:true}) and PactAffixes.conflicts(key,{"pact_steady":true})
 	_check(blocked and not PactAffixes.conflicts("art_echo",{"pact_steady":true}) and not PactAffixes.conflicts("crit",{"pact_life":true}), "PACT: exclusions work in either roll order and spare compatible triggers")
-	var pair := _roll("knight_blade",695)
-	_check(pair.affix_stats().get("pact_slow") == 21 and pair.affix_stats().get("pact_life") == 26, "PACT: different costs can coexist on a real weapon")
+	var pair := _roll("knight_blade",1579)
+	_check(pair.affix_stats().get("pact_slow") == 29 and pair.affix_stats().get("pact_life") == 22, "PACT: different costs can coexist on a real weapon")
 
 func _test_pact_lock() -> void:
-	var piece := _roll("iron_sword",2605)
-	_check(piece.affix_stats() == {"pact_steady":21.0,"pact_split":70.0}, "PACT: compatible prefix and suffix roll together")
+	var piece := _roll("iron_sword",49449)
+	_check(piece.affix_stats() == {"pact_steady":28.0,"pact_split":70.0}, "PACT: compatible prefix and suffix roll together")
 	for line in piece.affixes:
 		line.locked = line.id == "pact_steady"
 	var data := piece.to_save()
@@ -73,7 +73,7 @@ func _test_pact_lock() -> void:
 		var next := GearDB.reroll_affixes(restored,rng)
 		restored.affixes = next.lines
 		var stats := restored.affix_stats()
-		held = held and next.changed == 1 and restored.locked_affixes() == 1 and stats.get("pact_steady") == 21
+		held = held and next.changed == 1 and restored.locked_affixes() == 1 and stats.get("pact_steady") == 28
 		for key: String in ["crit","mcrit","crit_dmg","art_crit"]:
 			held = held and not stats.has(key)
 	_check(held, "PACT: locks retain a complete pact and block incompatible rerolls")
@@ -84,11 +84,11 @@ func _test_pact_lock() -> void:
 func _test_pact_totals() -> void:
 	var inv := Inventory.new()
 	var ring := _roll("copper_ring",2)
-	var weapon := _roll("iron_sword",2605)
+	var weapon := _roll("iron_sword",49449)
 	inv.equipped.ring = ring
 	inv.equipped.weapon = weapon
-	_check(inv.stat_totals().get("pact_split") == 70 and inv.stat_totals().get("pact_steady") == 21, "PACT: highest value wins instead of stacking power")
-	_check(not inv.equip_delta(_roll("copper_ring",38)).has("pact_split") and inv.equip_delta(_roll("training_sword",18)).get("pact_split") == -5.0, "PACT: comparison uses the best remaining source after swapping")
+	_check(inv.stat_totals().get("pact_split") == 70 and inv.stat_totals().get("pact_steady") == 28, "PACT: highest value wins instead of stacking power")
+	_check(not inv.equip_delta(_roll("copper_ring",18)).has("pact_split") and inv.equip_delta(_roll("training_sword",3237)).get("pact_split") == -5.0, "PACT: comparison uses the best remaining source after swapping")
 	weapon.durability = 0
 	_check(inv.stat_totals().get("pact_split") == 65 and not inv.stat_totals().has("pact_steady"), "PACT: a broken weapon loses the benefit and the penalty")
 	_check(PactText.split_change(0,65) == "— → 65%" and PactText.split_change(70,-5) == "70% → 65%" and PactText.split_change(65,-65) == "65% → —", "PACT: retained shot strength is not shown as a damage bonus")
@@ -132,8 +132,8 @@ func _test_pact_steady() -> void:
 	p.skills.grant("moon_hook")
 	p.skills.grant("flame_slash")
 	p.skills.set_slot(0,"moon_hook")
-	p.inventory.equipped.weapon = _roll("training_sword",3237)
-	p.inventory.equipped.bracelet = _roll("iron_bracer",135)
+	p.inventory.equipped.weapon = _roll("training_sword",40019)
+	p.inventory.equipped.bracelet = _roll("iron_bracer",4214)
 	p.inventory.changed.emit()
 	p.reset(_at(main,Vector2(360,461)))
 	p.facing = 1
@@ -188,11 +188,11 @@ func _test_pact_catalog() -> void:
 	_check(preview.contains("Direct +19–28% / no crit") and preview.contains("3 lanes / 55–70% each") and preview.contains("First affix 70%"), "PACT: keep the per-shot range and target floor distinct")
 	var ring := ArtText.search_terms(ItemDB.item("copper_ring"),"archer")
 	_check(ring.contains("Pact") and ring.contains("Scatter") and not ring.contains("Evenhanded"), "PACT: searches show only pacts that can drop on the item")
-	var mixed := _roll("iron_sword",135)
+	var mixed := _roll("iron_sword",1967)
 	var ground := GroundItem.new()
 	ground.stack = mixed
 	_check(ground.caption().suffix.contains("Pact") and ground.caption().suffix.contains("Rare technique"), "PACT: mixed loot keeps both ground markers")
-	ground.stack = _roll("knight_blade",695)
+	ground.stack = _roll("knight_blade",1579)
 	_check(ground.caption().suffix == "  · Pact", "PACT: two pacts share one marker")
 	ground.free()
 	var caption := GearDB.affix_caption({"id":"pact_split","value":69},weapon)
@@ -209,7 +209,7 @@ func _test_pact_view() -> void:
 	p.level = 30
 	p.skills.grant("pin_feather")
 	var def := SkillDB.skill("pin_feather")
-	var gear := _roll("knight_blade",158)
+	var gear := _roll("knight_blade",2857)
 	inv.equipped.weapon = gear
 	inv.changed.emit()
 	var ui: CanvasLayer = main.get_node("SkillUI")
@@ -218,15 +218,15 @@ func _test_pact_view() -> void:
 	var rows := _tooltip_rows(ui)
 	var life := ceili(p.max_hp * 0.04)
 	_check(rows.get("Lifeburn") == "%d HP" % life and rows.get("MP") == "7", "PACT: explicit HP and MP are both visible on the same tooltip")
-	_check(rows.get("Scatter") == "3 lanes / 69% each" and rows.get("Cast power") == "46%", "PACT: combined shot preview reports a single hit after both pacts")
+	_check(rows.get("Scatter") == "3 lanes / 70% each" and rows.get("Cast power") == "47%", "PACT: combined shot preview reports a single hit after both pacts")
 	var sample := RuneText.sample(p,def,"")
-	_check(sample.cost == "%d HP + 7 MP" % life and sample.power == "46%" and sample.reach.contains("3 lanes"), "PACT: rune comparison agrees on both prices, lanes and power")
+	_check(sample.cost == "%d HP + 7 MP" % life and sample.power == "47%" and sample.reach.contains("3 lanes"), "PACT: rune comparison agrees on both prices, lanes and power")
 	var note := " ".join(PactText.notes(gear,p))
 	_check(note.contains("4% of max HP") and note.contains("once per pass") and note.contains("strongest"), "PACT: an inspection explains the per-pass rule, max HP basis and duplication")
-	var steady := _roll("iron_bracer",135)
-	inv.equipped.weapon = _roll("training_sword",3237)
+	var steady := _roll("iron_bracer",4214)
+	inv.equipped.weapon = _roll("training_sword",40019)
 	inv.changed.emit()
-	_check(PactText.notes(steady,p)[0] == "Evenhanded disables your on-crit technique." and not " ".join(PactText.notes(_roll("training_sword",118),p)).contains("disables your"), "PACT: the warning uses only the outfit after replacing the selected slot")
+	_check(PactText.notes(steady,p)[0] == "Evenhanded disables your on-crit technique." and not " ".join(PactText.notes(_roll("training_sword",158),p)).contains("disables your"), "PACT: the warning uses only the outfit after replacing the selected slot")
 	inv.equipped.bracelet = steady
 	inv.changed.emit()
 	p.skills.grant("flying_blade")

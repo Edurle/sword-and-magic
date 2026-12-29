@@ -1,6 +1,6 @@
 class_name Inventory
 extends RefCounted
-## 同名代价词缀只取最大值。换装比较与战斗共用这一结果。
+## 同名代价和条件词缀各自只取最大值。换装比较与战斗共用这一结果。
 ## 装备秘技叠加封顶后再比较属性，耐久耗尽的单件不参与。
 ## 兑换定向目标先核对角色、关卡、纹章和空格，扣款及写入物品后只发一次 changed。
 ## 铁匠铺刻印只从背包提取，改刻也允许已穿戴的首领装备。按实物身份校验并在同一角色内收录。
@@ -681,7 +681,7 @@ static func _sets_for(gear: Dictionary) -> Dictionary:
 
 static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
 	for key in add:
-		if key in PactAffixes.KEYS:
+		if key in PactAffixes.KEYS or key in SurgeRules.KEYS:
 			totals[key] = maxf(float(totals.get(key, 0.0)), float(add[key]))
 		else:
 			totals[key] = float(totals.get(key, 0.0)) + float(add[key])

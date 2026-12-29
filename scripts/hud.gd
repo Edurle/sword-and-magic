@@ -60,6 +60,7 @@ var dungeon: Dungeon = null:
 
 var _root: Control
 var _guard_cue := DefenseCue.new()
+var _surge_cue := SurgeCue.new()
 var _threat_cue := ThreatCue.new()
 ## 得分小徽章跟着连击框让位，收起面板或战斗结束时隐藏。
 var _rating := RatingPlaque.new()
@@ -139,6 +140,7 @@ func _ready() -> void:
 	_root.add_child(_blindfold)
 	_root.add_child(_threat_cue)
 	_root.add_child(_guard_cue)
+	_root.add_child(_surge_cue)
 	_left = VBoxContainer.new()
 	_left.add_theme_constant_override("separation", TRACK_GAP)
 	_left.position = Vector2(16.0, 16.0 if Game.dev_mode else 115.0)
@@ -173,6 +175,7 @@ func _process(delta: float) -> void:
 			panel.modulate.a = move_toward(panel.modulate.a, opacity, delta * 9.0)
 	_threat_cue.sync(player, battle)
 	_guard_cue.sync(player)
+	_surge_cue.sync(player,panels_hidden or game == null or game.menu_open or game.world_map_open)
 	_blindfold.follow(player)   # 失明的遮罩(任务 83): 没失明就藏着
 	# set_base_class 不是转职，不发 class_changed。换基础职业也要同步头像和资源。
 	if player.class_id != _gauge_class:

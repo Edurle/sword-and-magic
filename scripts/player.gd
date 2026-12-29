@@ -255,6 +255,9 @@ var _sigils: Array[Dictionary] = []
 var arts := GearArts.new()
 ## 稀有散件追加的原生攻击单独排队，不占人物动作和技能冷却。
 var affix_strike := AffixStrike.new()
+## 条件词缀的战斗窗口只驻留在当前房间，不写入存档。
+var surge_dodge := SurgeDodge.new()
+var surge_chain := SurgeChain.new()
 ## 通用项链与职业战技分别判定，只认本次施放首次有效命中。
 var necklace := Necklace.new()
 var _drive_values: Dictionary = {}
@@ -381,14 +384,22 @@ func _ready() -> void:
 	cast_finished.connect(_on_cast_finished)
 	attack_started.connect(flow.begin)
 	attack_started.connect(counter.begin)
+	reversal.perfect.connect(func(block: bool) -> void: surge_dodge.ready(self,block))
+	surge_chain.fired.connect(func() -> void: note_surge("surge_chain"))
 	# 常驻来源的护盾(任务 81, 见 _kept_shields): 挨了一下才挂的那种等 hit_taken, 碎了的那一下当场开始冷却
 	hit_taken.connect(_on_hurt_shields)
 	shield_broken.connect(_on_shield_gone)
+
+## 在装备触发记录中保存当下的数值，避免换装或切换语言后读取到新装备。
+func note_surge(key: String, skill := "") -> void:
+	arts.triggered.emit("surge",{"key":key, "power":int(stat_bonuses[key]), "skill":skill})
 
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
 	counter.tick(self,delta)
 	affix_strike.advance(self, delta)
+	surge_dodge.advance(self,delta)
+	surge_chain.advance(self,delta)
 	flow.validate(self)
 	aerial.validate(self)
 	if not reversal.input(self, delta):
@@ -506,6 +517,8 @@ func _refresh_stats() -> void:
 	# 身上减速类的异常状态(霜冻那种, 任务 66)给的属性减成: 也是这一套键(见 Entity.ailment_stats)
 	_add_stats(s, ailment_stats())
 	stat_bonuses = s
+	surge_dodge.sync(self)
+	surge_chain.sync(self)
 	skills.stat_bonuses = s
 	strength = CharacterDB.base_stat("str", level) + JobDB.growth(class_id, "str", level) + int(s.get("str", 0))
 	intelligence = CharacterDB.base_stat("int", level) + JobDB.growth(class_id, "int", level) + int(s.get("int", 0))
@@ -1000,6 +1013,8 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		if form != "" and not StarMotion.rules().is_empty():
 			GemImpact.apply(motion,stars.bond())
 		PactSplit.apply(self, motion)
+		if SurgeArea.apply(self, motion):
+			note_surge("surge_area",def.id)
 		WeaponRunes.mark(motion,rule,special_cost)
 		AffixStrike.arm(self, motion)
 	else:
@@ -2524,6 +2539,8 @@ func _clear_combat_input() -> void:
 ## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
 	affix_strike.clear()
+	surge_dodge.clear()
+	surge_chain.clear()
 	aerial.reset()
 	necklace.clear_links()
 	_axe_tap = null

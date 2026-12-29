@@ -491,6 +491,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			var link_poise := 0
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster and not hitbox.def.returned and not hitbox.def.affix_hit:
+				attacker.surge_chain.landed(attacker,target,hitbox)
 				if crit:
 					attacker.affix_strike.critical(attacker, hitbox)
 				GemImpact.landed(attacker,hitbox.def)

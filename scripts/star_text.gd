@@ -90,7 +90,9 @@ static func project(p: Player, def: SkillDef, form: String, values: Dictionary, 
 	if form != "" and not StarMotion.rules().is_empty():
 		GemImpact.apply(motion,chart.bond())
 	var split := PactSplit.apply(p,motion)
-	return {"base":before,"motion":motion,"split":split}
+	# 试算背水使用候选星盘、符文的生命费用，和实战同样在弹道改型后扩展各段纵深。
+	var area := SurgeArea.apply(p,motion,def,rune_override,chart)
+	return {"base":before,"motion":motion,"split":split,"area":area}
 
 ## 形态页、技能提示和传奇页均使用相同的实际倍率和速度修正。
 static func legend(p: Player, def: SkillDef, chart: StarBook) -> String:

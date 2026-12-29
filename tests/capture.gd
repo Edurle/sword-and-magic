@@ -21,6 +21,7 @@ extends "res://tests/capture_base.gd"
 ## --part=sky_rites 拍苍穹大陆八场首领的预警、应对和反击（175，27 张）。
 ## --part=abyss_rites 拍深渊大陆八场首领的预警、应对和反击（176，27 张）。
 ## --part=terra_rites 拍荒芜大陆八场首领的预警、应对和反击（177，27 张）。
+## --part=surge_affixes 条件词缀、技能纵深、精准闪避、连锋与训练回放（207，14 张）。
 ## --part=pact_affixes 代价词缀、技能实付、禁暴冲突与铁匠锁定（206，13 张）。
 ## --part=art_affixes 职业秘技、有效等级、追技、回响与图鉴检索（205，13 张）。
 ## --part=variable_gear 散件品质、前后缀、首次开词条和保留底材重铸（204，13 张）。
@@ -472,6 +473,7 @@ const PARTS: Dictionary = {
 	"cancel_flow": "_capture_cancel_flow",
 	"air_combat": "_capture_air_combat",
 	"rating": "_capture_rating",
+	"surge_affixes": "_capture_surge_affixes",
 	"pact_affixes": "_capture_pact_affixes",
 	"art_affixes": "_capture_art_affixes",
 	"variable_gear": "_capture_variable_gear",
@@ -687,6 +689,7 @@ func _run() -> void:
 	await _run_group("_capture_air_combat")
 	await _run_group("_capture_active_defense")
 	await _run_group("_capture_rating")
+	await _run_group("_capture_surge_affixes")
 	await _run_group("_capture_pact_affixes")
 	await _run_group("_capture_art_affixes")
 	await _run_group("_capture_variable_gear")
