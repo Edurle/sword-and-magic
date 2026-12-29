@@ -688,7 +688,12 @@ func _roll_range(item: ItemDef) -> String:
 	var parts: PackedStringArray = []
 	if ItemStack.can_roll_quality(item):
 		parts.append(I18n.f("Base quality %d–%d%%", [ItemStack.QUALITY_MIN, ItemStack.QUALITY_MAX]))
-	parts.append(I18n.f("Affixes %s", [count]))
+	if WhiteSockets.accepts(item):
+		parts.append(I18n.t("3–5 sockets"))
+	elif GearDB.signature(item):
+		parts.append(EpicMarks.title(item) + "  " + EpicMarks.range_text(item))
+	else:
+		parts.append(I18n.f("Affixes %s", [count]))
 	return "  ·  ".join(parts)
 
 # ---------------------------------------------------------------- 刻印
@@ -945,6 +950,8 @@ func _hint_for(tab: int) -> String:
 			if _reroll_piece == null:
 				return I18n.t("Click: pick a piece of gear")
 			var piece := game.player.inventory.stack_at(_reroll_piece)
+			if piece != null and piece.epic_roll > 0:
+				return I18n.t("Fixed affixes  ·  Only the two supporting values can be reforged.")
 			if piece != null and GearDB.can_roll_blank(piece):
 				return I18n.t("Random base quality may lower base stats.") if ItemStack.can_roll_quality(piece.def) else I18n.t("Roll first affixes")
 			return I18n.t("Click a line: lock / unlock it      Reroll: the unlocked lines change at random")
@@ -1021,14 +1028,14 @@ func _rebuild_rows() -> void:
 		Tab.DISASSEMBLE:
 			for ref in inv.equipment_refs(true):
 				var stack := inv.stack_at(ref)
-				if not GearDB.can_disassemble(stack.def):
+				if not GearDB.can_disassemble(stack.def) or WhiteSockets.occupied(stack):
 					continue
 				var row_view := _add_row(stack.def, 1, 0, ref, stack)
 				row_view.right = "→ " + _range_text(GearDB.disassemble_outputs(stack.def))
 		Tab.REROLL:
 			# 已有词条的装备优先，尚未开词条的旧件放在后面。
 			var piece: ItemStack = inv.stack_at(_reroll_piece) if _reroll_piece != null else null
-			if piece != null and piece.affixes.is_empty() and not GearDB.can_roll_blank(piece):
+			if piece != null and (piece.legacy_roll or piece.affixes.is_empty() and not GearDB.can_roll_blank(piece)):
 				piece = null
 			if piece == null:
 				_reroll_piece = null
@@ -1036,7 +1043,7 @@ func _rebuild_rows() -> void:
 				var blanks: Array[Inventory.Ref] = []
 				for ref in inv.equipment_refs():
 					var stack := inv.stack_at(ref)
-					if not stack.affixes.is_empty():
+					if not stack.affixes.is_empty() and not stack.legacy_roll:
 						candidates.append(ref)
 					elif GearDB.can_roll_blank(stack):
 						blanks.append(ref)
@@ -1237,13 +1244,17 @@ func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
 	var extra: PackedStringArray = []
 	if _tab == Tab.ENHANCE and index >= 0:
 		extra = _reinforce_lines(row_view.stack)
-	if _tab == Tab.BUY and row_view.stack == null and GearDB.variable(row_view.def):
+		if WhiteSockets.occupied(row_view.stack):
+			extra.append(I18n.t("Remove materials before salvage or risky reinforcement."))
+	if _tab == Tab.BUY and row_view.stack == null and GearDB.rolls_on_grant(row_view.def):
 		extra.append(I18n.t("Base stats shown. Rolls on purchase"))
 		extra.append(_roll_range(row_view.def))
 	var preview := row_view.stack
 	var compare := _sign != null and _tab in [Tab.BUY, Tab.BUYBACK] and row_view.def.type == ItemDef.Type.EQUIPMENT
 	if compare and preview == null:
 		preview = ItemStack.new(row_view.def)
+		# 展示未掷点商品，不能把白装的默认三孔当作本次购买的结果。
+		preview.sockets.clear()
 	items.show_item_tooltip(row_view.def, _hint_for(_tab), _price_text(row_view), preview, extra, compare)
 
 ## 这一行在提示框的价钱那一行写什么: 买 = 单价, 卖 = 一个的卖价(和这一堆一共多少), 回购 = 整条的价钱,

@@ -320,7 +320,7 @@ func rack(slot: String) -> Array[ItemDef]:
 func try_on(slot: String, def: ItemDef) -> void:
 	if not _fits(def, slot):
 		return
-	p.inventory.equipped[slot] = ItemStack.new(def)
+	p.inventory.equipped[slot] = GearDB.sample(def)
 	p.inventory.changed.emit()
 	restart()
 

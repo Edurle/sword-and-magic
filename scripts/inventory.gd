@@ -26,6 +26,7 @@ extends RefCounted
 ##     修好要花钱(repair / repair_all)
 ##   - 强化: enhance(成了 +1, 失败按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花); 可以用保护券(任务 84: 会碎的那一步用着券就按"用券"的写法算,
 ##     成了不消耗、失败了才用掉一张); 打了红字的装备(增幅书给的, 见 give_amplify / Player.use_amplify_book)走增幅的那一套表, 加成多一样红字
+##   - 已镶材料的白装禁止分解和可能碎装的强化。取下材料后恢复。白装孔序与史诗印记一并计入穿戴和比较。
 ##   - 分解: disassemble(按稀有度拆成材料; 放不下最多次数就不拆)
 ##   - 随机词条(任务 85, DNF 的魔法封印): 怪物掉的随机装备按稀有度带几条(DropDB.roll_gear), 属性并进 stat_totals;
 ##     变换(reroll_affixes)把没锁的行换成新的、锁着的不动, 花金币 + 材料; 锁 / 解锁是 set_affix_lock(能锁几条有上限)
@@ -252,7 +253,7 @@ func _add_quiet(def: ItemDef, count: int, roll_gear := false) -> int:
 		var stack := stack_at(ref)
 		if stack == null:
 			var n := mini(left, def.max_stack)
-			_put(ref, GearDB.generate(def) if roll_gear and GearDB.variable(def) else ItemStack.new(def, n))
+			_put(ref, GearDB.generate(def) if roll_gear and GearDB.rolls_on_grant(def) else ItemStack.new(def, n))
 			left -= n
 		else:
 			var n := mini(left, def.max_stack - stack.count)
@@ -653,6 +654,8 @@ static func _totals_for(gear: Dictionary) -> Dictionary:
 		_add_stats(totals, s.enhance_stats())
 		_add_stats(totals, s.amplify_stats())   # 红字(任务 84): 增幅的装备多出来的那一样四维
 		_add_stats(totals, s.affix_stats())   # 随机词条(任务 85)
+		_add_stats(totals, WhiteSockets.stats(s))
+		_add_stats(totals, EpicMarks.stats(s))
 	# 换装比较和人物实战都使用封顶后的秘技，溢出部分不能虚报提升。
 	for key: String in totals:
 		if ArtAffixes.special(key):
@@ -815,7 +818,7 @@ func enhance(ref: Ref, rng: RandomNumberGenerator = null, use_ticket := false) -
 		return {"result": Forge.CANNOT, "plus": -1, "chance": 0.0, "ticket": false}
 	var kind := GearDB.kind_of(s)
 	var step := GearDB.enhance_step(s.def.slot, s.plus, use_ticket, kind)
-	if not GearDB.can_enhance(s.def) or step.is_empty():
+	if not GearDB.can_enhance(s.def) or step.is_empty() or (step.fail == GearDB.Fail.BREAK and WhiteSockets.occupied(s)):
 		return {"result": Forge.CANNOT, "plus": s.plus, "chance": 0.0, "ticket": false}
 	var chance := GearDB.enhance_chance(s.def.slot, s.plus, s.def.rarity, kind)
 	var cost := GearDB.enhance_cost(s.def, s.plus, kind)
@@ -870,7 +873,7 @@ func ticket_count(kind: int) -> int:
 ## 返回 {"result": Forge, "got": {材料 id: 个数}}
 func disassemble(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
 	var s := stack_at(ref)
-	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or ref.container != Ref.BAG or not GearDB.can_disassemble(s.def):
+	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or ref.container != Ref.BAG or not GearDB.can_disassemble(s.def) or WhiteSockets.occupied(s):
 		return {"result": Forge.CANNOT, "got": {}}
 	if not _fits_all(GearDB.disassemble_outputs(s.def)):
 		return {"result": Forge.NO_ROOM, "got": {}}
@@ -983,7 +986,7 @@ func _pay(cost: Dictionary) -> void:
 func reroll_affixes(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
 	var s := stack_at(ref)
 	var first := GearDB.can_roll_blank(s)
-	if not first and (s == null or s.def.type != ItemDef.Type.EQUIPMENT or s.locked_affixes() >= s.affixes.size()):
+	if not first and (s == null or s.def.type != ItemDef.Type.EQUIPMENT or s.legacy_roll or s.locked_affixes() >= s.affixes.size()):
 		return {"result": Forge.CANNOT, "changed": 0}
 	var cost := GearDB.affix_reroll_cost(s.def)
 	if gold < int(cost["gold"]):
@@ -1013,7 +1016,7 @@ func set_affix_lock(ref: Ref, index: int, locked: bool) -> bool:
 	var s := stack_at(ref)
 	if s == null or index < 0 or index >= s.affixes.size() or bool(s.affixes[index].get("locked", false)) == locked:
 		return false
-	if locked and s.locked_affixes() >= GearDB.affix_lock_limit(s):
+	if locked and (s.legacy_roll or s.locked_affixes() >= GearDB.affix_lock_limit(s)):
 		return false
 	s.affixes[index]["locked"] = locked
 	changed.emit()

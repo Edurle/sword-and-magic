@@ -34,15 +34,15 @@ func _test_pact_rules() -> void:
 			continue
 		var pool := GearDB.affix_pool_for(def)
 		for key: String in slots:
-			var eligible: bool = def.rarity != "epic" and def.set_id == "" and def.slot in slots[key]
+			var eligible: bool = def.rarity in ["rare","unique","legendary"] and def.set_id == "" and def.slot in slots[key]
 			valid = valid and pool.has(GearDB.affix_entry(key)) == eligible
-	_check(valid, "PACT: every real item matches the slot matrix, excluding epics and sets")
+	_check(valid, "PACT: pacts follow slot restrictions on rare, unique and legendary loose gear only")
 
 func _test_pact_roll() -> void:
 	var saw := {}
 	var blocked := true
-	var low := _roll("training_sword",1726)
-	_check(low.affix_stats() == {"pact_slow":30.0} and GearDB.affix_perfect(low.affixes[0],low.def), "PACT: a common starter base can roll a perfect damage pact")
+	var low := _roll("wolf_fang_dagger",853)
+	_check(low.affix_stats() == {"pact_slow":30.0,"cast_speed":6.0} and GearDB.affix_perfect(low.affixes[0],low.def), "PACT: a level-one rare weapon rolls a perfect damage pact")
 	for i in 400:
 		var stats := _roll("moonlit_sabre",i).affix_stats()
 		for key: String in PactAffixes.KEYS:
@@ -59,7 +59,7 @@ func _test_pact_roll() -> void:
 	_check(pair.affix_stats().get("pact_slow") == 29 and pair.affix_stats().get("pact_life") == 22, "PACT: different costs can coexist on a real weapon")
 
 func _test_pact_lock() -> void:
-	var piece := _roll("iron_sword",49449)
+	var piece := _roll("wolf_fang_dagger",44804)
 	_check(piece.affix_stats() == {"pact_steady":28.0,"pact_split":70.0}, "PACT: compatible prefix and suffix roll together")
 	for line in piece.affixes:
 		line.locked = line.id == "pact_steady"
@@ -78,17 +78,17 @@ func _test_pact_lock() -> void:
 			held = held and not stats.has(key)
 	_check(held, "PACT: locks retain a complete pact and block incompatible rerolls")
 	var warnings := []
-	var fixed := GearDB.fix_affixes(ItemDB.item("copper_ring"),[{"id":"pact_slow","value":21},{"id":"pact_split","value":999},{"id":"pact_life","value":3}],"test",func(msg: String): warnings.append(msg))
+	var fixed := GearDB.fix_affixes(ItemDB.item("falcon_ring"),[{"id":"pact_slow","value":21},{"id":"pact_split","value":999},{"id":"pact_life","value":3}],"test",func(msg: String): warnings.append(msg))
 	_check(warnings.size() == 3 and fixed.size() == 2 and fixed[0].value == 70 and fixed[1].value == 18, "PACT: save validation drops wrong slots and clamps both endpoints")
 
 func _test_pact_totals() -> void:
 	var inv := Inventory.new()
-	var ring := _roll("copper_ring",2)
-	var weapon := _roll("iron_sword",49449)
+	var ring := _roll("falcon_ring",1634)
+	var weapon := _roll("wolf_fang_dagger",44804)
 	inv.equipped.ring = ring
 	inv.equipped.weapon = weapon
 	_check(inv.stat_totals().get("pact_split") == 70 and inv.stat_totals().get("pact_steady") == 28, "PACT: highest value wins instead of stacking power")
-	_check(not inv.equip_delta(_roll("copper_ring",18)).has("pact_split") and inv.equip_delta(_roll("training_sword",3237)).get("pact_split") == -5.0, "PACT: comparison uses the best remaining source after swapping")
+	_check(not inv.equip_delta(_roll("falcon_ring",9)).has("pact_split") and inv.equip_delta(_roll("wolf_fang_dagger",203)).get("pact_split") == -5.0, "PACT: comparison uses the best remaining source after swapping")
 	weapon.durability = 0
 	_check(inv.stat_totals().get("pact_split") == 65 and not inv.stat_totals().has("pact_steady"), "PACT: a broken weapon loses the benefit and the penalty")
 	_check(PactText.split_change(0,65) == "— → 65%" and PactText.split_change(70,-5) == "70% → 65%" and PactText.split_change(65,-65) == "65% → —", "PACT: retained shot strength is not shown as a damage bonus")
@@ -132,8 +132,8 @@ func _test_pact_steady() -> void:
 	p.skills.grant("moon_hook")
 	p.skills.grant("flame_slash")
 	p.skills.set_slot(0,"moon_hook")
-	p.inventory.equipped.weapon = _roll("training_sword",40019)
-	p.inventory.equipped.bracelet = _roll("iron_bracer",4214)
+	p.inventory.equipped.weapon = _roll("wolf_fang_dagger",111802)
+	p.inventory.equipped.necklace = _roll("constellation_chain",678)
 	p.inventory.changed.emit()
 	p.reset(_at(main,Vector2(360,461)))
 	p.facing = 1
@@ -153,7 +153,7 @@ func _test_pact_steady() -> void:
 	_check(p.try_cast(0), "PACT: cast the opener with a learned on-crit technique")
 	await _step(65)
 	_check(hits == [["moon_hook",false]] and p.affix_strike._left == 0 and p.affix_strike._pending.is_empty(), "PACT: even guaranteed crit chance does not arm a pursuit")
-	p.inventory.equipped.erase("bracelet")
+	p.inventory.equipped.erase("necklace")
 	p.inventory.changed.emit()
 	_check(PactAffixes.allows_crit(p) and p.crit_rate == CharacterDB.base_crit() and p.magic_crit_rate == CharacterDB.base_crit(true),"PACT: unequipping restores both ordinary critical chances")
 	await _drop(main)
@@ -186,9 +186,9 @@ func _test_pact_catalog() -> void:
 	var preview := " ".join(CatalogInfo.affixes(weapon,3,"single","archer"))
 	_check(preview.contains("Pact · Heavy Edge · Skill +20–30% / CD +35%") and preview.contains("Lifeburn · Skill +18–28% / −4% HP"), "PACT: catalog lists both skill rolls with their exact prices")
 	_check(preview.contains("Direct +19–28% / no crit") and preview.contains("3 lanes / 55–70% each") and preview.contains("First affix 70%"), "PACT: keep the per-shot range and target floor distinct")
-	var ring := ArtText.search_terms(ItemDB.item("copper_ring"),"archer")
+	var ring := ArtText.search_terms(ItemDB.item("falcon_ring"),"archer")
 	_check(ring.contains("Pact") and ring.contains("Scatter") and not ring.contains("Evenhanded"), "PACT: searches show only pacts that can drop on the item")
-	var mixed := _roll("iron_sword",1967)
+	var mixed := _roll("wolf_fang_dagger",6042)
 	var ground := GroundItem.new()
 	ground.stack = mixed
 	_check(ground.caption().suffix.contains("Pact") and ground.caption().suffix.contains("Rare technique"), "PACT: mixed loot keeps both ground markers")
@@ -196,7 +196,7 @@ func _test_pact_catalog() -> void:
 	_check(ground.caption().suffix == "  · Pact", "PACT: two pacts share one marker")
 	ground.free()
 	var caption := GearDB.affix_caption({"id":"pact_split","value":69},weapon)
-	_check(caption == "Scatter · 3 lanes / 69% each  [55–70]" and GearDB.affix_line_text({"id":"pact_life","value":21}) == "Lifeburn · Skill +21% / −4% HP", "PACT: forge and history include the retained percentage and real price")
+	_check(caption == "T3 · Scatter · 3 lanes / 69% each  [55–70]" and GearDB.affix_line_text({"id":"pact_life","value":21}) == "Lifeburn · Skill +21% / −4% HP", "PACT: forge and history include the retained percentage and real price")
 
 func _test_pact_view() -> void:
 	var job := Game.new_class
@@ -223,11 +223,11 @@ func _test_pact_view() -> void:
 	_check(sample.cost == "%d HP + 7 MP" % life and sample.power == "47%" and sample.reach.contains("3 lanes"), "PACT: rune comparison agrees on both prices, lanes and power")
 	var note := " ".join(PactText.notes(gear,p))
 	_check(note.contains("4% of max HP") and note.contains("once per pass") and note.contains("strongest"), "PACT: an inspection explains the per-pass rule, max HP basis and duplication")
-	var steady := _roll("iron_bracer",4214)
-	inv.equipped.weapon = _roll("training_sword",40019)
+	var steady := _roll("constellation_chain",678)
+	inv.equipped.weapon = _roll("wolf_fang_dagger",111802)
 	inv.changed.emit()
-	_check(PactText.notes(steady,p)[0] == "Evenhanded disables your on-crit technique." and not " ".join(PactText.notes(_roll("training_sword",158),p)).contains("disables your"), "PACT: the warning uses only the outfit after replacing the selected slot")
-	inv.equipped.bracelet = steady
+	_check(PactText.notes(steady,p)[0] == "Evenhanded disables your on-crit technique." and not " ".join(PactText.notes(_roll("wolf_fang_dagger",43),p)).contains("disables your"), "PACT: the warning uses only the outfit after replacing the selected slot")
+	inv.equipped.necklace = steady
 	inv.changed.emit()
 	p.skills.grant("flying_blade")
 	ui._show_tooltip(ui.tree_slot("flying_blade"))

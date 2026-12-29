@@ -258,6 +258,7 @@ var affix_strike := AffixStrike.new()
 ## 条件词缀的战斗窗口只驻留在当前房间，不写入存档。
 var surge_dodge := SurgeDodge.new()
 var surge_chain := SurgeChain.new()
+var epic_marks := EpicMarks.new()
 ## 通用项链与职业战技分别判定，只认本次施放首次有效命中。
 var necklace := Necklace.new()
 var _drive_values: Dictionary = {}
@@ -519,6 +520,7 @@ func _refresh_stats() -> void:
 	stat_bonuses = s
 	surge_dodge.sync(self)
 	surge_chain.sync(self)
+	epic_marks.refresh(s)
 	skills.stat_bonuses = s
 	strength = CharacterDB.base_stat("str", level) + JobDB.growth(class_id, "str", level) + int(s.get("str", 0))
 	intelligence = CharacterDB.base_stat("int", level) + JobDB.growth(class_id, "int", level) + int(s.get("int", 0))
@@ -2541,6 +2543,7 @@ func reset(pos: Vector2) -> void:
 	affix_strike.clear()
 	surge_dodge.clear()
 	surge_chain.clear()
+	epic_marks.clear()
 	aerial.reset()
 	necklace.clear_links()
 	_axe_tap = null

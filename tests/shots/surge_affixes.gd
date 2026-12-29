@@ -155,15 +155,15 @@ func _training() -> void:
 	await _step(4)
 	var hall := game.place as TrainingGround
 	hall.lend_skills()
-	# 普通武器与手镯均来自实池，另选一件有背水的上衣。
+	# 三件紫色散件分别触发掠影、连锋和背水。
 	var inv := p.inventory
-	inv.equipped.weapon = _roll("training_sword",18)
-	inv.equipped.bracelet = _roll("iron_bracer",135)
-	for i in 500:
-		var coat := _roll("leather_coat",i)
-		if coat.affix_stats().has("surge_area"):
-			inv.equipped.top = coat
-			break
+	inv.equipped.weapon = _roll("wolf_fang_dagger",18)
+	inv.equipped.necklace = _roll("constellation_chain",879)
+	inv.equipped.top = _roll("hunter_vest",8)
+	var stats := inv.stat_totals()
+	if stats.get("surge_dodge") != 56 or stats.get("surge_chain") != 87 or stats.get("surge_area") != 34:
+		push_error("Missing one of the three training triggers")
+		return
 	inv.changed.emit()
 	p.hp_regen = 0
 	p.hp = floori(p.max_hp*0.31)

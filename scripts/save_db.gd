@@ -5,7 +5,8 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 15, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   装备另存 sockets（孔序）或 epic_roll（本体印记数值），legacy_roll 标记升级时保留的旧版词条。
+##   {"version": 16, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -60,7 +61,8 @@ extends RefCounted
 ##   12 -> 13  每角色的战斗方案，首次保存方案时给引用的装备分配 uid。
 ## 版本 14 加入可选的装备收藏与追踪目标。
 ## 版本 15 增加单件装备的可选基础品质，旧档一律用原值，不补掷。
-const VERSION := 15
+## 版本 16 保存白装孔序、史诗印记数值，封存旧版已经掷出的白蓝与史诗词条。
+const VERSION := 16
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -227,8 +229,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
-	if from_version < 15 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
-		_clear_legacy_quality(data.player.inventory)
+	if from_version < 16 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
+		_upgrade_gear(data.player.inventory, from_version)
 	if from_version < 14:
 		data.erase("goals")
 	if from_version < 13 and data.get("player") is Dictionary:
@@ -247,7 +249,7 @@ static func _upgrade(data: Dictionary, from_version: int) -> void:
 	data["version"] = VERSION
 
 ## 旧格式不接受提前写入的品质。其他装备数据（包括旧词条、强化和方案标识）照常校验。
-static func _clear_legacy_quality(inv: Dictionary) -> void:
+static func _upgrade_gear(inv: Dictionary, version: int) -> void:
 	var rows: Array = [inv.get("quick")]
 	if inv.get("equipped") is Dictionary:
 		rows.append(inv.equipped.values())
@@ -258,7 +260,14 @@ static func _clear_legacy_quality(inv: Dictionary) -> void:
 		if row is Array:
 			for entry: Variant in row:
 				if entry is Dictionary:
-					entry.erase("quality")
+					if version < 15:
+						entry.erase("quality")
+					for key: String in ["legacy_roll", "sockets", "epic_roll"]:
+						entry.erase(key)
+					if entry.get("affixes") is Array and not entry.affixes.is_empty():
+						var def := ItemDB.item(str(entry.get("id", "")))
+						if GearDB.rolls_on_grant(def) and def.rarity in ["common", "uncommon", "epic"]:
+							entry.legacy_roll = true
 
 ## 人物的名字: 没写(4 版的存档)= 默认名; 写了空白的 / 不是文字的也按默认名算并报出来; 首尾空白去掉、超长的截掉(同创建角色时)
 static func _name(player: Dictionary) -> String:
@@ -616,10 +625,36 @@ static func _stack(v, where: String, book: Dictionary = {}) -> Variant:
 		elif float(d) < float(def.durability):
 			out["durability"] = float(d)
 	# 随机词条(任务 85): 每一条要是池子里、这一件用得上的词条, 数值在它这个等级的范围里; 坏的丢掉 / 夹回来, 都报出来
+	var legacy := v.get("legacy_roll") is bool and bool(v.legacy_roll) and GearDB.rolls_on_grant(def) and def.rarity in ["common", "uncommon", "epic"]
 	if v.has("affixes"):
-		var lines: Array[Dictionary] = GearDB.fix_affixes(def, v["affixes"], where, _fail)
+		var lines := GearDB.fix_affixes(def, v["affixes"], where, _fail, legacy)
 		if not lines.is_empty():
 			out["affixes"] = lines
+			if legacy:
+				out["legacy_roll"] = true
+	if v.has("sockets"):
+		if legacy:
+			_fail("%s: 旧版词条和镶孔不能并存" % where)
+		else:
+			var holes := WhiteSockets.fix(def, v.sockets, _fail)
+			if not holes.is_empty():
+				out.sockets = holes
+	if GearDB.signature(def):
+		var span := EpicMarks.bounds(def)
+		if span.x > 0:
+			out.epic_roll = _whole(v.get("epic_roll", span.x), where + " 史诗印记", span.x, span.y, span.x)
+		if not legacy:
+			# 重建固定顺序。缺行只补下限，不掷随机，也不让伪造的词条替换配套属性。
+			var pair: Array[Dictionary] = []
+			for row: Dictionary in GearDB.affix_pool_for(def):
+				var found := {"id": row.id, "value": GearDB.roll_range(row, def).x, "locked": false}
+				for line: Dictionary in out.get("affixes", []):
+					if line.id == row.id:
+						found = line
+				pair.append(found)
+			out.affixes = pair
+	elif v.has("epic_roll"):
+		_fail("%s: 只有史诗散件能携带独有印记" % where)
 	return out
 
 ## v 要是一个数组(没写 = 空的): 是就返回它; 写错了记一条、返回空的

@@ -26,8 +26,8 @@ func _capture_art_affixes() -> void:
 		await _step(190)
 		var echo := role in ["sorceress","archer"]
 		var rng := RandomNumberGenerator.new()
-		rng.seed = 29344 if echo else 40019
-		var piece := GearDB.generate(ItemDB.item("iron_sword" if echo else "training_sword"),rng)
+		rng.seed = 47780 if echo else 111802
+		var piece := GearDB.generate(ItemDB.item("wolf_fang_dagger"),rng)
 		var key := "art_edge" if echo else "art_point"
 		var id := ArtAffixes.target(key,role)
 		if piece.affix_stats().get(key) != 2 or not piece.affix_stats().has("art_echo" if echo else "art_crit"):

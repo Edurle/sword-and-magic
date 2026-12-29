@@ -488,6 +488,9 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				reaction = attacker.arts.ailments.before_hit(attacker,hitbox.def,target)
 			if attacker is Player and target is Monster:
 				attacker.counter.prepare(attacker,target,hitbox,shield)
+			var marks: Array[String] = []
+			if shield < 0 and attacker is Player and target is Monster:
+				marks = attacker.epic_marks.before_hit(attacker,target,hitbox,was_airborne,broken,crit)
 			var link_poise := 0
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster and not hitbox.def.returned and not hitbox.def.affix_hit:
@@ -542,6 +545,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 						ailment_applied.emit(target, str(spec["kind"]), attacker)
 			if damage > 0 and shield < 0 and not hitbox.def.gear_cast.is_empty() and attacker is Player and target is Monster:
 				attacker.arts.inflict(attacker,hitbox.def,target)
+			if damage > 0 and not marks.is_empty():
+				attacker.epic_marks.landed(attacker,target,hitbox.def,marks)
 			# 抓取命中后短拉到身前。沿用霸体、浮空与护盾保护，抛投型抓取由原招挑飞。
 			if hitbox.def.threat == "grab" and damage > 0 and shield < 0 and target is Player and not target.control_protected(attacker):
 				var space := target.global_position.distance_to(attacker.global_position) - 96.0

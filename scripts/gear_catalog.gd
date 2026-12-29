@@ -42,7 +42,7 @@ func prepare(host: Game) -> void:
 				break
 		_labels[id] = I18n.t(KINDS[kind]) if _index.has(id) else I18n.t("Other sources")
 		_terms[id] = " ".join([I18n.t(def.display_name), def.display_name, I18n.t(ItemDB.slot_name(def.slot)),
-			I18n.t(ItemDB.rarity_name(def.rarity)), _labels[id], " ".join(CatalogInfo.effects(def)), ArtText.search_terms(def, job)]).to_lower()
+			I18n.t(ItemDB.rarity_name(def.rarity)), _labels[id], " ".join(CatalogInfo.effects(def)), ArtText.search_terms(def, job), EpicMarks.title(def), EpicMarks.describe(def, EpicMarks.bounds(def).y)]).to_lower()
 	_items.sort_custom(_order)
 
 func _order(a: ItemDef, b: ItemDef) -> bool:
@@ -153,6 +153,11 @@ func notes(tab: int) -> Array[String]:
 		return CatalogInfo.effects(item)
 	if tab == 1:
 		lines = CatalogInfo.affixes(item, tier, route().get("kind", ""), _job)
+		if GearDB.signature(item):
+			lines.push_front(I18n.t("Fixed affixes  ·  Only the two supporting values can be reforged."))
+			lines.push_front(EpicMarks.describe(item, EpicMarks.bounds(item).y))
+			lines.push_front(I18n.f("Exclusive · %s  [%s]", [EpicMarks.title(item), EpicMarks.range_text(item)]) + "  ·  " + I18n.t("Max roll"))
+			return lines
 		if GearDB.variable(item):
 			return CatalogInfo.roll_notes(item, _job) + lines
 		if lines.is_empty():

@@ -419,7 +419,7 @@ func _select(id: String, page: int) -> void:
 	_redraw()
 
 func _inspect(def: ItemDef) -> void:
-	items.show_item_tooltip(def, "", "", ItemStack.new(def), PackedStringArray(), false, layer)
+	items.show_item_tooltip(def, "", "", GearDB.sample(def), PackedStringArray(), false, layer)
 
 func _wear(def: ItemDef) -> void:
 	hall.try_on(_slot, def)

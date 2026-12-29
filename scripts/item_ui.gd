@@ -10,6 +10,7 @@ extends CanvasLayer
 ## 数据在玩家的 Inventory 里; 这里只显示它、调用它的方法移动物品。人物能力由 Player 自己按装备刷新。
 ##
 ## 操作(和 DNF 一样):
+##   Shift + 右键     点背包或身上的带孔白色散件，打开镶嵌面板；Esc / 物品栏键先关镶嵌。
 ##   I / Esc          开关物品栏窗口          1 ~ 6   使用快捷栏里的消耗品
 ##   左键             拿起 / 放下: 手里的物品跟着鼠标走; 再点一格, 空格就放下, 同种物品合并, 不同的话互换;
 ##                    手里拿着东西时点窗口外面, 或者按下后拖出窗口松开 = 扔到地上(脚前)。
@@ -26,6 +27,7 @@ extends CanvasLayer
 ## 强化过的装备角上写强化等级(+3, ItemSlot.plus_text; 增幅的——打了红字的——是红字, 任务 84), 磨损了(耐久 0)的图标泛红; 提示框里装备多写: 强化加的属性、耐久、所属套装
 ## (现在穿着几件 / 套装效果; 见 _tt_enhance / _tt_durability / _tt_set); 增幅的写"Amplify +n: 强化加的属性 · 红字"(刚打了红字还没增幅的写 Red letter: 哪一种四维);
 ## 带护盾的装备(任务 81)在属性那一块里每种护盾一行、带属性攻击的(任务 82)多一行(见 _fill_stats);
+## 白装 Shift + 右键打开镶嵌工坊。提示框展示本件孔位效果、史诗独有印记与实际词条等级。
 ## 带随机词条的装备(任务 85)在属性后面多一块、一条一行(自己的颜色, 锁着的后面写一声, 见 _fill_tooltip 里的 _tt_affix), 格子左上角一个小圆点(ItemSlot.shows_affixes)。
 ## 别的界面借提示框时可以带上自己的一块( extra: 商店里
 ## 写修理的价钱 / 强化的成功率, 见 show_item_tooltip), 外面那一块变了把它再调一遍就是重写。
@@ -95,6 +97,8 @@ var _held_view: ItemSlot
 var _tooltip: PanelContainer
 var _hovered: ItemSlot = null
 var _mouse := Vector2.ZERO
+## 选孔时保持物品栏在最前，避免操作到背后的格子。
+var _socket_panel := SocketPanel.new()
 ## 丢弃确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板; 开着的时候 _confirm_ref 是要扔的那一格
 var _confirm: Control
 var _confirm_name: Label
@@ -143,10 +147,13 @@ func _ready() -> void:
 	_tt_layer.add_child(_held_view)
 	# 确认框盖在最上面(挡住窗口和快捷栏的鼠标)
 	_build_confirm()
+	add_child(_socket_panel)
+	_socket_panel.closed.connect(_sync_pin)
 	if player != null:
 		_bind()
 
 func _bind() -> void:
+	_socket_panel.close()
 	inventory = player.inventory
 	if not inventory.changed.is_connected(_refresh):
 		inventory.changed.connect(_refresh)
@@ -156,6 +163,7 @@ func _bind() -> void:
 
 ## 身上的装备磨了一下(打中 / 被打中): 开着的提示框里的耐久那一行重写。格子里不写耐久, 别的不用动
 func _on_worn() -> void:
+	_socket_panel.sync()
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 
@@ -165,6 +173,10 @@ func _on_gold_changed(_delta: int) -> void:
 
 # ---------------------------------------------------------------- 输入
 func _input(event: InputEvent) -> void:
+	if _socket_panel.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory")):
+		_socket_panel.close()
+		get_viewport().set_input_as_handled()
+		return
 	# 提示框和手里的物品跟着鼠标走: 记下最近一次鼠标事件的位置
 	if event is InputEventMouse:
 		_mouse = event.position
@@ -211,6 +223,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 开 / 关物品栏窗口。关的时候手里的物品收回原来的格子、增幅书不选了(任务 84)
 func toggle_window() -> void:
+	_socket_panel.close()
 	if _window.visible:
 		_hand = null
 		_tooltip.visible = false
@@ -299,7 +312,7 @@ func _make_slot(ref: Inventory.Ref, caption := "", key_label := "") -> ItemSlot:
 
 func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) -> void:
 	var ref: Inventory.Ref = view.get_meta("ref")
-	if view.locked:
+	if _socket_panel.visible or view.locked:
 		return   # 物品栏里锁着的格子: 什么都不做(手里拿着的东西也还拿着)
 	if _targeting != null:
 		# 增幅书选装备(任务 84): 左键点到一件能打的装备 = 用在它身上; 点到别的格子 / 右键 = 不选了
@@ -308,6 +321,12 @@ func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) ->
 		if mouse_button == MOUSE_BUTTON_LEFT and view.targetable:
 			player.use_amplify_book(book, ref)
 		_refresh()
+		return
+	if shift and mouse_button == MOUSE_BUTTON_RIGHT and _hand == null and _window.visible and WhiteSockets.can_open(inventory.stack_at(ref)):
+		hide_tooltip()
+		_hovered = null
+		_socket_panel.open(inventory, ref)
+		_sync_pin()
 		return
 	if mouse_button == MOUSE_BUTTON_LEFT:
 		if _hand != null:
@@ -369,9 +388,9 @@ func cancel_confirm() -> void:
 	_sync_pin()
 
 ## 这个界面要不要钉在最前面(UiWindow.pin): 手里拿着物品(铺满屏幕的背板要接"点到窗口外面", 得在所有窗口上面)、
-## 或者丢弃确认框开着(它的压暗要盖住所有窗口)的时候要。两个都没有了就解开
+## 或者丢弃确认框、白装镶嵌开着的时候要。都没有了就解开
 func _sync_pin() -> void:
-	UiWindow.pin(UiWindow.find("inventory"), _hand != null or _confirm.visible)
+	UiWindow.pin(UiWindow.find("inventory"), _hand != null or _confirm.visible or _socket_panel.visible)
 
 func _confirm_drop() -> void:
 	var ref := _confirm_ref
@@ -435,6 +454,7 @@ func _slot_at(pos: Vector2) -> ItemSlot:
 # ---------------------------------------------------------------- 刷新
 ## 物品栏变了 / 手里的东西变了: 每个格子重画, 纸娃娃下面的能力重写
 func _refresh() -> void:
+	_socket_panel.sync()
 	if inventory == null:
 		return
 	if _hand != null and inventory.stack_at(_hand) == null:
@@ -562,6 +582,8 @@ func _default_hint_width(i: int) -> float:
 
 # ---------------------------------------------------------------- 提示框
 func _on_slot_hover(view: ItemSlot, over: bool) -> void:
+	if _socket_panel.visible:
+		return
 	if over:
 		_show_tooltip(view)
 	elif _hovered == view:
@@ -657,12 +679,24 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	for child in _tt_affix.get_children():
 		_tt_affix.remove_child(child)
 		child.queue_free()
-	_tt_affix.visible = stack != null and not stack.affixes.is_empty()
+	_tt_affix.visible = stack != null and (not stack.affixes.is_empty() or not stack.sockets.is_empty() or stack.epic_roll > 0)
 	if _tt_affix.visible:
+		if stack.legacy_roll:
+			UiKit.label(I18n.t("Legacy affixes  ·  Reforging disabled"), UiKit.HINT, 13, _tt_affix)
+		if stack.epic_roll > 0:
+			var title := I18n.f("Exclusive · %s  [%s]", [EpicMarks.title(def), EpicMarks.range_text(def)])
+			var epic_tint := UiKit.KEY if stack.epic_roll == EpicMarks.bounds(def).y else ItemDB.rarity_color(def.rarity)
+			UiKit.label(title, epic_tint, 14, _tt_affix)
+			var detail := UiKit.label(EpicMarks.describe(def, stack.epic_roll), UiKit.TEXT, 13, _tt_affix)
+			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			detail.custom_minimum_size.x = 265
+		var socket_lines := WhiteSockets.lines(stack)
+		for i in socket_lines.size():
+			UiKit.label(socket_lines[i], UiKit.KEY if i == 0 else UiKit.AFFIX, 13, _tt_affix)
 		var font_size := 13 if GearDB.variable(def) else 14
 		for line in stack.affixes:
-			var text := GearDB.affix_caption(line, def, player.class_id if player != null else "")
-			var perfect := GearDB.affix_perfect(line, def)
+			var text := GearDB.affix_caption(line, def, player.class_id if player != null else "", stack.legacy_roll)
+			var perfect := not stack.legacy_roll and GearDB.affix_perfect(line, def)
 			if bool(line.get("locked", false)):
 				text += "  ·  " + I18n.t("locked")
 			var tint_line := UiKit.AFFIX
@@ -963,6 +997,8 @@ func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 						use = I18n.f("Press %s to use", [view.key_label])
 					else:
 						use = I18n.t("Right-click to use")
+	if WhiteSockets.can_open(inventory.stack_at(ref)):
+		return I18n.f("%s  ·  Shift + right-click to socket", [use])
 	return I18n.f("%s  ·  drag out of the window to drop", [use])
 
 func _fill_stats(def: ItemDef, stack: ItemStack) -> void:

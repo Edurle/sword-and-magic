@@ -1,0 +1,14 @@
+{
+	"weights": [55, 32, 13],
+	"materials": {
+		"ogre_tusk": {"stat": "atk", "value": 2, "color": "fc9d74"},
+		"element_shard": {"stat": "matk", "value": 2, "color": "caabff"},
+		"iron_scrap": {"stat": "def", "value": 5, "color": "85cbff"},
+		"slime_jelly": {"stat": "hp", "value": 18, "color": "93e4b1"}
+	},
+	"recipes": {
+		"match": {"stat": "basic", "value": 4},
+		"prism": {"stat": "cd_recovery", "value": 3},
+		"mirror": {"stat": "skill", "value": 3}
+	}
+}

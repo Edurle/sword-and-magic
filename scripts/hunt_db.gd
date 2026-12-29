@@ -204,7 +204,7 @@ static func gear(id: String, rng: RandomNumberGenerator = null, tier := 0) -> It
 	# 只有战场实掉的定向件保底首条数值。词条种类、锁定、重铸和存档的上下限都不变。
 	if tier >= 2 and not stack.affixes.is_empty():
 		var first: Dictionary = stack.affixes[0]
-		var bounds := GearDB.affix_range(GearDB.affix_entry(first.id), stack.def.level)
+		var bounds := GearDB.roll_range(GearDB.affix_entry(first.id), stack.def)
 		var floor_value := bounds.y if tier >= 3 else ceili((bounds.x + bounds.y) * 0.5)
 		first.value = maxi(first.value, floor_value)
 	return stack

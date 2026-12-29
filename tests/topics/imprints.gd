@@ -134,7 +134,7 @@ func _test_imprint_save() -> void:
 	inv.add_gold(800)
 	_record_piece(inv, BRIAR)
 	_record_piece(inv, FEATHER)
-	inv.add(ItemDB.item(CUFF))
+	inv.add_stack(GearDB.sample(ItemDB.item(CUFF)))
 	var ref := _ref_of(inv, CUFF)
 	var stack := inv.stack_at(ref)
 	inv.apply_imprint(ref, stack, BRIAR, FEATHER)
@@ -162,7 +162,7 @@ func _test_imprint_save() -> void:
 	raw.player.inventory.imprints = []
 	raw.player.inventory.equipped.bracelet.imprint_trigger = []
 	fixed = _clean_save(raw)
-	_check(SaveDB.errors.size() == 2 and fixed.player.inventory.equipped.bracelet == {"id":CUFF, "count":1}, "IMPRINT SAVE: edited saves cannot use uncollected powers")
+	_check(SaveDB.errors.size() == 2 and ItemStack.from_save(fixed.player.inventory.equipped.bracelet).to_save() == GearDB.sample(ItemDB.item(CUFF)).to_save(), "IMPRINT SAVE: edited saves cannot use uncollected powers")
 	inv.apply_save(old.player.inventory)
 	_check(inv.imprints.is_empty() and not inv.equipped.has("bracelet"), "IMPRINT SAVE: changing characters clears unlocks")
 	SaveDB.errors.clear()

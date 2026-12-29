@@ -35,18 +35,18 @@ func _test_surge_rules() -> void:
 			continue
 		var pool := GearDB.affix_pool_for(def)
 		for key: String in slots:
-			var allowed: bool = def.rarity != "epic" and def.set_id == "" and def.slot in slots[key]
+			var allowed: bool = def.rarity in ["rare","unique","legendary"] and def.set_id == "" and def.slot in slots[key]
 			valid = valid and pool.has(GearDB.affix_entry(key)) == allowed
-	_check(valid,"SURGE: the actual pool follows the slot rules on every item, never sets or epics")
+	_check(valid,"SURGE: triggers follow slot restrictions on rare, unique and legendary loose gear only")
 
 func _test_surge_roll() -> void:
-	var low := _roll("training_sword",213)
+	var low := _roll("wolf_fang_dagger",3050)
 	var pair := _roll("knight_blade",2168)
-	_check(low.affix_stats().get("surge_area") == 50 and pair.affix_stats() == {"surge_dodge":46.0,"surge_chain":90.0},"SURGE: a max roll from the starter pool and two triggers sharing one rare item")
+	_check(low.affix_stats().get("surge_area") == 50 and pair.affix_stats() == {"surge_dodge":46.0,"surge_chain":90.0},"SURGE: a max roll from a level-one rare weapon and two triggers sharing one rare item")
 	var inv := Inventory.new()
 	inv.equipped.weapon = pair
-	inv.equipped.ring = _roll("copper_ring",14)
-	inv.equipped.bracelet = _roll("iron_bracer",135)
+	inv.equipped.ring = _roll("falcon_ring",4172)
+	inv.equipped.necklace = _roll("constellation_chain",879)
 	_check(inv.stat_totals().get("surge_chain") == 90 and inv.equip_delta(low).get("surge_chain") == -3.0,"SURGE: strongest single trigger and next strongest on swap")
 	pair.durability = 0
 	_check(inv.stat_totals().get("surge_chain") == 87 and not inv.stat_totals().has("surge_dodge"),"SURGE: broken gear cannot arm a window")
@@ -65,7 +65,7 @@ func _test_surge_roll() -> void:
 		held = held and fresh.changed == 1 and loaded.affix_stats().get("surge_chain") == 90 and loaded.locked_affixes() == 1
 	_check(held,"SURGE: reforging preserves the locked trigger")
 	var errors := []
-	var clean := GearDB.fix_affixes(ItemDB.item("copper_ring"),[{"id":"surge_area","value":40},{"id":"surge_chain","value":999}],"test",func(msg: String): errors.append(msg))
+	var clean := GearDB.fix_affixes(ItemDB.item("falcon_ring"),[{"id":"surge_area","value":40},{"id":"surge_chain","value":999}],"test",func(msg: String): errors.append(msg))
 	_check(errors.size() == 2 and clean.size() == 1 and clean[0].value == 90,"SURGE: illegal slot rejected and high value clamped")
 
 func _dojo() -> Node2D:
@@ -78,7 +78,7 @@ func _dojo() -> Node2D:
 	var hall := g.place as TrainingGround
 	hall.lend_skills()
 	var p := hall.p
-	p.inventory.equipped.weapon = _roll("training_sword",18)
+	p.inventory.equipped.weapon = _roll("wolf_fang_dagger",18)
 	p.inventory.changed.emit()
 	p.attack_speed = 1
 	p.facing = 1
@@ -169,7 +169,7 @@ func _test_surge_gates() -> void:
 	move.kind = AttackDef.Kind.SHOT
 	m.gain_shield(CharacterDB.Shield.MAGIC,1.0,1)
 	_check(SurgeDodge.bonus(m,hit,false) == 0 and SurgeDodge.bonus(m,hit,true) == 56,"SURGE: piercing a magic shield allows a direct shot")
-	p.inventory.equipped.weapon = _roll("training_sword",128)
+	p.inventory.equipped.weapon = _roll("wolf_fang_dagger",2101)
 	p.inventory.changed.emit()
 	_check(p.surge_dodge.left == 0,"SURGE: swapping to a higher roll does not inherit readiness")
 	p.surge_dodge.ready(p,false)
@@ -186,7 +186,7 @@ func _test_surge_text() -> void:
 	var item := _roll("knight_blade",2168)
 	var pool := " ".join(CatalogInfo.affixes(item.def,3,"single","archer"))
 	_check(pool.contains("Perfect dodge → hit +45–70%") and pool.contains("HP ≤35% → depth +30–50%") and pool.contains("5 hits → burst 55–90%") and pool.contains("First affix 90%"),"SURGE: catalog lists the three conditions and first affix floor")
-	var lookup := ArtText.search_terms(ItemDB.item("copper_ring"),"archer")
+	var lookup := ArtText.search_terms(ItemDB.item("falcon_ring"),"archer")
 	_check(lookup.contains("Triggered") and lookup.contains("Onslaught") and not lookup.contains("Slipstream"),"SURGE: search terms follow slot exclusions")
 	var ground := GroundItem.new()
 	ground.stack = item
@@ -196,7 +196,7 @@ func _test_surge_text() -> void:
 	ground.free()
 	var lines := " ".join(SurgeText.notes(item))
 	_check(lines.contains("3 s") and lines.contains("2 s") and lines.contains("strongest") and SurgeText.notes(item).size() == 3,"SURGE: inspection shows both windows and the maximum rule once")
-	_check(GearDB.affix_caption({"id":"surge_chain","value":90},item.def) == "Onslaught · 5 hits → burst 90%  [55–90]","SURGE: the smith quotes the exact damage and limits")
+	_check(GearDB.affix_caption({"id":"surge_chain","value":90},item.def) == "T3 · Onslaught · 5 hits → burst 90%  [55–90]","SURGE: the smith quotes the exact damage and limits")
 
 func _test_surge_cue() -> void:
 	var main := await _dojo()

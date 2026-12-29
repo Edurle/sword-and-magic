@@ -43,7 +43,10 @@ extends RefCounted
 ## 增幅书是消耗品(ItemDB 的 effect 里的 amplify), 用法见 Player.use_amplify_book
 ##
 ##   variable 散件规则: lines 每个稀有度的第 n 个权重对应 n 行，prefixes / suffixes 以属性键指定修饰名。
-##     pool 追加散件专用词条。初始白板在转换页付费首次生成；购买、奖励及实掉的散件发放时生成。
+##     pool 追加散件专用词条。购买、奖励及实掉的散件发放时生成，套装仍走原表。
+##     common 的空数组只掷品质与孔。uncommon 用限蓝词条（含原有 windsteel），封顶 T2。
+##     rare 在普通抽取和重铸完毕后保底秘技、代价、条件中的一条。等级由实际数值决定。
+##   affix.epic_pairs 按部位指定两条固定配套属性。印记只按原件 id 取，不在词条池中。
 ## 词条记在 ItemStack.affixes 上(每条 {"id", "value", "locked"}), 穿着(没磨损)的时候属性算进 Inventory.stat_totals;
 ## 变换在 Inventory.reroll_affixes(锁着的不动), 界面是商店窗口的转换页(ShopUI.Tab.REROLL); 存档里坏了的由 fix_affixes 整理
 ##
@@ -92,6 +95,7 @@ static var _disassemble: Dictionary = {}       ## 稀有度 id -> [{"id", "min",
 static var _surges: Dictionary = {}
 static var _pacts: Dictionary = {}
 static var _variation := VariableAffixes.new()
+static var _epic_pairs := {}
 static var _affix_count: Dictionary = {}
 static var _affix_pool: Array[Dictionary] = []
 static var _affix_repeat := false
@@ -139,6 +143,7 @@ static func _reset() -> void:
 	_variation = VariableAffixes.new()
 	_pacts.clear()
 	_surges.clear()
+	_epic_pairs.clear()
 	_affix_count.clear()
 	_affix_pool.clear()
 	_affix_repeat = false
@@ -485,7 +490,7 @@ static func _parse_affix(raw) -> void:
 	if not (raw is Dictionary):
 		_fail("affix 不是一个对象(随机词条: count / pool / repeat / reroll)")
 		return
-	_check_keys(raw, ["count", "pool", "repeat", "reroll", "variable"], "affix")
+	_check_keys(raw, ["count", "pool", "repeat", "reroll", "variable", "epic_pairs"], "affix")
 	# 带几条: 稀有度 -> 条数
 	var count = raw.get("count", {})
 	if not (count is Dictionary):
@@ -508,6 +513,8 @@ static func _parse_affix(raw) -> void:
 		_parse_affix_entry(e)
 	if raw.has("variable"):
 		_parse_variable(raw.variable)
+	if raw.has("epic_pairs"):
+		_parse_pairs(raw.epic_pairs)
 	# 一件上同一种属性能不能出几条
 	var repeat = raw.get("repeat", false)
 	if repeat is bool:
@@ -590,6 +597,31 @@ static func _parse_variable(data: Variant) -> void:
 	for entry in _affix_pool:
 		if not _variation.prefixes.has(entry.stat) and not _variation.suffixes.has(entry.stat):
 			_fail("affix.variable 需要指定属性 %s 属于前缀还是后缀" % entry.stat)
+
+## 同部位的配套属性固定。独有印记单独按物品 id 取，不进任何随机池。
+static func _parse_pairs(raw: Variant) -> void:
+	if not raw is Dictionary:
+		_fail("affix.epic_pairs 需要部位表")
+		return
+	for slot: String in raw:
+		var pair: Variant = raw[slot]
+		if not ItemDB.has_slot(slot) or not pair is Array or pair.size() != 2:
+			_fail("affix.epic_pairs.%s 需要合法部位和两条属性" % slot)
+			continue
+		var selected: Array[Dictionary] = []
+		for id: Variant in pair:
+			var row := {}
+			for candidate in _affix_pool:
+				if candidate.id == id:
+					row = candidate
+					break
+			if row.is_empty() or row.get("variable_only", false) or not (row.slots.is_empty() or slot in row.slots) or not (row.rarities.is_empty() or "epic" in row.rarities):
+				break
+			selected.append(row)
+		if selected.size() == 2 and selected[0].stat != selected[1].stat:
+			_epic_pairs[slot] = selected
+		else:
+			_fail("affix.epic_pairs.%s 的词条重复或不适用" % slot)
 
 static func _parse_affix_entry(e) -> void:
 	if not (e is Dictionary):
@@ -808,7 +840,7 @@ static func affix_count(rarity: String) -> int:
 	ensure_loaded()
 	return int(_affix_count.get(rarity, 0))
 
-## 基础品质和前后缀只用于散件。史诗与套装沿用计数表、普通词条池和原生属性。
+## 基础品质与随机前后缀只用于非史诗散件。
 static func surge_rule(key: String) -> int:
 	ensure_loaded()
 	return int(_surges.get(key, 0))
@@ -821,6 +853,16 @@ static func variable(def: ItemDef) -> bool:
 	ensure_loaded()
 	return _variation.accepts(def)
 
+static func signature(def: ItemDef) -> bool:
+	ensure_loaded()
+	return def != null and def.rarity == "epic" and def.type == ItemDef.Type.EQUIPMENT and def.set_id.is_empty() and _epic_pairs.has(def.slot)
+
+static func rolls_on_grant(def: ItemDef) -> bool:
+	return variable(def) or signature(def)
+
+static func mechanic(stat: String) -> bool:
+	return ArtAffixes.special(stat) or stat in PactAffixes.KEYS or stat in SurgeRules.KEYS
+
 static func line_range(def: ItemDef) -> Vector2i:
 	if variable(def):
 		return _variation.limits(def)
@@ -832,18 +874,34 @@ static func affix_lines(def: ItemDef) -> int:
 	return line_range(def).y
 
 static func can_roll_blank(stack: ItemStack) -> bool:
-	return stack != null and stack.affixes.is_empty() and stack.quality == 0 and variable(stack.def) and not affix_pool_for(stack.def).is_empty()
+	return stack != null and stack.affixes.is_empty() and stack.quality == 0 and not stack.legacy_roll and variable(stack.def) and not affix_pool_for(stack.def).is_empty()
 
 ## 仅在发放新装备时调用。预览、穿脱、回购、拾取、存读档都不重新生成。
-## original_roll 表示这一路来源原本就要给史诗或套装附加随机词条。
+## original_roll 表示这一路来源原本就要给套装附加随机词条。
 static func generate(def: ItemDef, rng: RandomNumberGenerator = null, original_roll := false) -> ItemStack:
 	var stack := ItemStack.new(def)
-	if variable(def):
-		stack.roll_quality(rng)
+	if signature(def):
+		var span := EpicMarks.bounds(def)
+		stack.epic_roll = rng.randi_range(span.x, span.y) if rng != null else randi_range(span.x, span.y)
 		stack.affixes = roll_affixes(def, rng)
+	elif variable(def):
+		stack.roll_quality(rng)
+		if WhiteSockets.accepts(def):
+			stack.sockets = WhiteSockets.roll(rng)
+		else:
+			stack.affixes = roll_affixes(def, rng)
 	elif original_roll:
 		stack.affixes = roll_affixes(def, rng)
 	return stack
+
+## 训练架试穿与悬停演示固定属性的下限，不消耗随机数。
+static func sample(def: ItemDef) -> ItemStack:
+	var piece := ItemStack.new(def)
+	if signature(def):
+		piece.epic_roll = EpicMarks.bounds(def).x
+		for row: Dictionary in affix_pool_for(def):
+			piece.affixes.append({"id":row.id, "value":roll_range(row, def).x, "locked":false})
+	return piece
 
 static func rolled_name(stack: ItemStack) -> String:
 	ensure_loaded()
@@ -859,17 +917,21 @@ static func affix_side(entry: Dictionary) -> String:
 
 static func affix_perfect(line: Dictionary, def: ItemDef) -> bool:
 	var e := affix_entry(str(line.get("id", "")))
-	if e.is_empty() or not variable(def):
+	if e.is_empty() or not rolls_on_grant(def):
 		return false
-	var bounds := affix_range(e, def.level)
+	var bounds := roll_range(e, def)
 	return bounds.y > bounds.x and line.get("value") == bounds.y
 
-static func affix_caption(line: Dictionary, def: ItemDef, job := "") -> String:
+static func affix_caption(line: Dictionary, def: ItemDef, job := "", legacy := false) -> String:
 	var text := affix_line_text(line, job)
-	if text.is_empty() or not variable(def):
+	if text.is_empty() or legacy or not rolls_on_grant(def):
 		return text
 	var e := affix_entry(str(line.id))
-	var bounds := affix_range(e, def.level)
+	var bounds := roll_range(e, def)
+	if signature(def):
+		return "%s  [%d–%d]" % [text, bounds.x, bounds.y]
+	if def.rarity in ["uncommon", "rare"]:
+		text = "T%d · %s" % [affix_tier(e, def, line.value), text]
 	if e.stat in PactAffixes.KEYS or e.stat in SurgeRules.KEYS:
 		return "%s  [%d–%d]" % [text, bounds.x, bounds.y]
 	var tag := I18n.t("Rare technique") if ArtAffixes.special(e.stat) else affix_side(e)
@@ -885,6 +947,17 @@ static func affix_entry(id: String) -> Dictionary:
 
 ## def 这一件能抽到的词条: 池子里部位、稀有度都对得上的那几条, 按配置里的顺序。不是装备的是空的
 static func affix_pool_for(def: ItemDef) -> Array[Dictionary]:
+	if signature(def):
+		return _epic_pairs[def.slot].duplicate()
+	if variable(def):
+		if def.rarity == "common":
+			return []
+		if def.rarity == "uncommon":
+			return _eligible(def).filter(func(e: Dictionary) -> bool: return e.rarities.has("uncommon") and not e.rarities.has("rare") and not mechanic(e.stat))
+	return _eligible(def)
+
+## 原部位、品质筛选仍用来校验旧存档，不能据此给新装备生成旧词条。
+static func _eligible(def: ItemDef) -> Array[Dictionary]:
 	ensure_loaded()
 	var out: Array[Dictionary] = []
 	if def == null or def.type != ItemDef.Type.EQUIPMENT:
@@ -903,6 +976,46 @@ static func affix_range(e: Dictionary, level: int) -> Vector2i:
 	var extra := int(e["per_level"]) * maxi(level - 1, 0)
 	return Vector2i(int(e["min"]) + extra, int(e["max"]) + extra)
 
+## 按可取的整数划三档，短区间跳过不存在的档位。蓝装裁掉最高档。
+static func affix_tier(e: Dictionary, def: ItemDef, value: int) -> int:
+	var span := affix_range(e, def.level)
+	var width := span.y - span.x
+	if width <= 0:
+		return 1
+	return 1 + roundi(2.0 * (clampi(value, span.x, span.y) - span.x) / width)
+
+static func roll_range(e: Dictionary, def: ItemDef) -> Vector2i:
+	var span := affix_range(e, def.level)
+	if variable(def) and def.rarity == "uncommon" and span.x < span.y:
+		span.y = span.x + ceili(0.75 * (span.y - span.x)) - 1
+	return span
+
+static func _line(e: Dictionary, def: ItemDef, rng: RandomNumberGenerator) -> Dictionary:
+	var r := roll_range(e, def)
+	var value := rng.randi_range(r.x, r.y) if rng != null else randi_range(r.x, r.y)
+	return {"id": str(e.id), "value": value, "locked": false}
+
+## 紫色散件至少一条机制。只在抽完全是基础属性时补位，不碰被锁的行。
+static func _ensure_mechanic(def: ItemDef, lines: Array[Dictionary], rng: RandomNumberGenerator) -> void:
+	if not variable(def) or def.rarity != "rare":
+		return
+	var taken := {}
+	var index := -1
+	for i in lines.size():
+		var stat := _stat_of(lines[i].id)
+		if mechanic(stat):
+			return
+		taken[stat] = true
+		if not lines[i].get("locked", false):
+			index = i
+	if index < 0:
+		return
+	taken.erase(_stat_of(lines[index].id))
+	var choices := affix_pool_for(def).filter(func(e: Dictionary) -> bool: return mechanic(e.stat) and not PactAffixes.conflicts(e.stat, taken))
+	if not choices.is_empty():
+		choices = _variation.balance(choices, taken)
+		lines[index] = _line(choices[_weighted_pick(choices, rng)], def, rng)
+
 ## 给 def 掷它该带的随机词条: [{"id", "value", "locked": false}], 按先后顺序; 不带词条(没配 / 池子里没有它能用的)是空的。
 ## 一件上同一种属性不出两条(repeat 开着才允许; 池子不够挑的时候顾不上), 数值是它这个等级的范围里的一个整数。
 ## rng 不传就用全局的随机数
@@ -910,18 +1023,26 @@ static func roll_affixes(def: ItemDef, rng: RandomNumberGenerator = null) -> Arr
 	var out: Array[Dictionary] = []
 	var taken := {}
 	var n := _variation.count(def, rng) if variable(def) else affix_lines(def)
+	if signature(def):
+		for row: Dictionary in affix_pool_for(def):
+			out.append(_line(row, def, rng))
+		return out
 	for i in n:
 		var line := _draw_affix(def, taken, "", rng)
 		if line.is_empty():
 			break
 		out.append(line)
 		taken[_stat_of(str(line["id"]))] = true
+	_ensure_mechanic(def, out, rng)
 	return out
 
+## 史诗只重掷配套属性的数值，印记与词条种类不变。旧版异构装备不重铸。
 ## 变换这一件没锁的词条(花钱在 Inventory.reroll_affixes): 锁着的行原样留着, 没锁的每行换一条新的——新的尽量不和别的行、
 ## 也不和自己原来是同一种属性(池子够的时候)。返回 {"lines": 新的几条(和原来的次序一样), "changed": 换了几条}。
 ## 换不动的行(这一件现在能用的词条一条都没有——配置改过)留着原来的, 不算换过
 static func reroll_affixes(stack: ItemStack, rng: RandomNumberGenerator = null) -> Dictionary:
+	if stack.legacy_roll or (signature(stack.def) and stack.affixes.any(func(line: Dictionary) -> bool: return not affix_entry(line.id) in affix_pool_for(stack.def))):
+		return {"lines": stack.affixes.duplicate(true), "changed": 0}
 	var out: Array[Dictionary] = []
 	var changed := 0
 	var taken := {}
@@ -932,13 +1053,14 @@ static func reroll_affixes(stack: ItemStack, rng: RandomNumberGenerator = null) 
 		if bool(line.get("locked", false)):
 			out.append(line.duplicate())
 			continue
-		var fresh := _draw_affix(stack.def, taken, _stat_of(str(line["id"])), rng)
+		var fresh := _line(affix_entry(line.id), stack.def, rng) if signature(stack.def) else _draw_affix(stack.def, taken, _stat_of(str(line["id"])), rng)
 		if fresh.is_empty():
 			out.append(line.duplicate())
 			continue
 		out.append(fresh)
 		changed += 1
 		taken[_stat_of(str(fresh["id"]))] = true
+	_ensure_mechanic(stack.def, out, rng)
 	return {"lines": out, "changed": changed}
 
 ## 这一件最多能锁几条(变换的时候锁着的不换): 配置的 locks 里它这一档写了的, 没写 = 条数 - 1(至少留一条会变); 夹到 0 ~ 它自己的条数 - 1
@@ -977,13 +1099,13 @@ static func affix_line_text(line: Dictionary, job := "") -> String:
 ##   每一条要是一个 {"id", "value"}; 词条要在池子里、这一件的部位 / 稀有度用得上(不认识的丢掉); 数值要是它这个等级范围里的整数
 ##   (不是整数按最少的算, 越界的夹回来); 比这一档带的条数多的丢掉; 不重复的时候同一种属性留最先的一条; 锁着的比能锁的多, 多出来的解开。
 ## 有问题的每一样报一条(fail 收), 没有问题的原样留着。raw 不是数组 = 当没有词条
-static func fix_affixes(def: ItemDef, raw: Variant, where: String, fail: Callable) -> Array[Dictionary]:
+static func fix_affixes(def: ItemDef, raw: Variant, where: String, fail: Callable, legacy := false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if not (raw is Array):
 		fail.call("%s: %s 的词条不是一个列表, 当没有词条" % [where, def.id])
 		return out
-	var pool := affix_pool_for(def)
-	var keep := affix_lines(def)
+	var pool := _eligible(def) if legacy else affix_pool_for(def)
+	var keep := (3 if def.rarity == "epic" else 2) if legacy else affix_lines(def)
 	var seen := {}
 	for i in raw.size():
 		var what := "%s: %s 的第 %d 条词条" % [where, def.id, i + 1]
@@ -1003,7 +1125,7 @@ static func fix_affixes(def: ItemDef, raw: Variant, where: String, fail: Callabl
 		if not _affix_repeat and seen.has(stat):
 			fail.call("%s和前面的一条是同一种属性('%s'), 丢掉" % [what, stat])
 			continue
-		var r := affix_range(entry, def.level)
+		var r := affix_range(entry, def.level) if legacy else roll_range(entry, def)
 		var value := r.x
 		if ItemDB.whole_number(e.get("value"), 1):
 			value = int(e["value"])
@@ -1054,9 +1176,7 @@ static func _draw_affix(def: ItemDef, taken: Dictionary, avoid: String, rng: Ran
 	if variable(def):
 		candidates = _variation.balance(candidates, taken)
 	var e := candidates[_weighted_pick(candidates, rng)]
-	var r := affix_range(e, def.level)
-	var value: int = rng.randi_range(r.x, r.y) if rng != null else randi_range(r.x, r.y)
-	return {"id": str(e["id"]), "value": value, "locked": false}
+	return _line(e, def, rng)
 
 ## 按权重从几条候选里抽一条的下标(权重越大的越容易抽中)
 static func _weighted_pick(candidates: Array[Dictionary], rng: RandomNumberGenerator) -> int:

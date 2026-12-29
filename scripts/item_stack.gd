@@ -1,6 +1,6 @@
 class_name ItemStack
 extends RefCounted
-## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(基础品质 / 强化等级 / 耐久 / 红字 / 随机词条 / 刻印)。
+## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(基础品质 / 强化等级 / 耐久 / 红字 / 词条 / 刻印 / 镶孔 / 史诗印记数值)。
 ## 战斗方案只引用装备的 uid。首次存入方案才分配，换装、强化、卖出回购、读档都保留同一标识。
 ## 装备的数量永远是 1(一件一格, 实例数据才有地方放), 消耗品 / 材料可以堆到 max_stack。
 ## 新建的一格用原值，没强化、满耐久、没有红字、没有随机词条。掷品质 / 强化 / 磨损 / 打红字 / 掷词条改的是这一格
@@ -15,6 +15,10 @@ var count := 1
 var uid := ""
 ## 同一件的基础属性共用一个品质值。0 表示没掷过，旧装备保留原值，100 则是掷到了原值。
 var quality := 0
+## 白装的空孔用空串占位。史诗印记由装备定义决定，只存这件的数值。
+var sockets: Array[String] = []
+var epic_roll := 0
+var legacy_roll := false
 ## 强化等级(只有装备有意义; 见 GearDB)
 var plus := 0
 ## 还剩多少耐久(小数, 显示的时候向上取整)。不会磨损的装备(ItemDef.durability 是 0)是 0
@@ -35,6 +39,8 @@ func is_imprinted() -> bool:
 
 func _init(p_def: ItemDef, p_count := 1) -> void:
 	def = p_def
+	if WhiteSockets.accepts(def):
+		sockets = ["", "", ""]
 	count = p_count
 	durability = float(def.durability) if def != null else 0.0
 
@@ -57,6 +63,9 @@ func split(n: int) -> ItemStack:
 	var s := ItemStack.new(def, n)
 	s.uid = uid
 	s.quality = quality
+	s.sockets = sockets.duplicate()
+	s.epic_roll = epic_roll
+	s.legacy_roll = legacy_roll
 	s.plus = plus
 	s.durability = durability
 	s.amplify = amplify
@@ -161,6 +170,12 @@ func to_save() -> Dictionary:
 	var out := {"id": def.id, "count": count}
 	if valid_quality(def, quality):
 		out["quality"] = quality
+	if not sockets.is_empty():
+		out["sockets"] = sockets.duplicate()
+	if epic_roll > 0:
+		out["epic_roll"] = epic_roll
+	if legacy_roll:
+		out["legacy_roll"] = true
 	if not uid.is_empty():
 		out["uid"] = uid
 	if not imprint_effect.is_empty():
@@ -190,6 +205,12 @@ static func from_save(data: Dictionary) -> ItemStack:
 		s.uid = data["uid"]
 	if valid_quality(s.def, data.get("quality")):
 		s.quality = int(data["quality"])
+	s.epic_roll = int(data.get("epic_roll", 0))
+	s.legacy_roll = bool(data.get("legacy_roll", false))
+	if s.legacy_roll:
+		s.sockets.clear()
+	if data.get("sockets") is Array:
+		s.sockets.assign(data["sockets"])
 	s.plus = int(data.get("plus", 0))
 	if s.wears() and data.has("durability"):
 		s.durability = clampf(float(data["durability"]), 0.0, float(s.def.durability))

@@ -49,12 +49,12 @@ static func _stats(stats: Dictionary) -> String:
 ## 定向件只有第一条受难度保底。并列展示完整范围与首条范围，避免把保底误写成所有词条都生效。
 static func affixes(def: ItemDef, tier: int, kind: String, job := "") -> Array[String]:
 	var lines: Array[String] = []
-	if GearDB.affix_lines(def) == 0 or kind in ["", "fixed"] and not GearDB.variable(def):
+	if GearDB.affix_lines(def) == 0 or kind in ["", "fixed"] and not GearDB.rolls_on_grant(def):
 		return lines
 	var special: Array[String] = []
 	var boosted := tier >= 2 and kind in ["trophy", "target", "single"]
 	for entry: Dictionary in GearDB.affix_pool_for(def):
-		var bounds := GearDB.affix_range(entry, def.level)
+		var bounds := GearDB.roll_range(entry, def)
 		var key := str(entry.stat)
 		if key in PactAffixes.KEYS or key in SurgeRules.KEYS:
 			var values := "%d–%d" % [bounds.x, bounds.y]
@@ -69,7 +69,7 @@ static func affixes(def: ItemDef, tier: int, kind: String, job := "") -> Array[S
 		var line := ArtText.label(key, job) + " " + _range_text(key, bounds.x, bounds.y)
 		if GearDB.variable(def):
 			line = GearDB.affix_side(entry) + "  ·  " + line
-		if boosted:
+		if boosted and (not GearDB.signature(def) or lines.is_empty()):
 			var floor_value := bounds.y if tier >= 3 else ceili((bounds.x + bounds.y) * 0.5)
 			line += " · " + I18n.f("First affix %s", [_range_text(key, floor_value, bounds.y)])
 		if ArtAffixes.special(key):
@@ -85,7 +85,14 @@ static func roll_notes(def: ItemDef, job: String) -> Array[String]:
 	if not GearDB.variable(def):
 		return result
 	var span := GearDB.line_range(def)
-	result.append(I18n.f("Affixes %d–%d  ·  Prefixes & suffixes", [span.x, span.y]))
+	if WhiteSockets.accepts(def):
+		result.append_array(WhiteSockets.catalog())
+	elif def.rarity == "uncommon":
+		result.append(I18n.f("Affixes %d–%d  ·  T1–T2  ·  Basic stats", [span.x, span.y]))
+	elif def.rarity == "rare":
+		result.append(I18n.f("Affixes %d–%d  ·  T1–T3  ·  At least one technique, pact or trigger", [span.x, span.y]))
+	else:
+		result.append(I18n.f("Affixes %d–%d  ·  Prefixes & suffixes", [span.x, span.y]))
 	if ItemStack.can_roll_quality(def):
 		var stats := PackedStringArray()
 		for key: String in def.stats:
@@ -96,7 +103,7 @@ static func roll_notes(def: ItemDef, job: String) -> Array[String]:
 	var extra := outside(def, job)
 	if extra.has(I18n.t("Starting gear")):
 		extra.erase(I18n.t("Starting gear"))
-		result.append(I18n.t("Starter copy  ·  unrolled") + "  ·  " + I18n.t("Can be rolled at the forge."))
+		result.append(I18n.t("Starter copy  ·  3 sockets") if WhiteSockets.accepts(def) else I18n.t("Starter copy  ·  unrolled") + "  ·  " + I18n.t("Can be rolled at the forge."))
 	if not extra.is_empty():
 		result.append(I18n.t("Purchase or reward  ·  random stats"))
 	return result

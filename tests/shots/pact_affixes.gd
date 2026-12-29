@@ -1,5 +1,5 @@
 extends "res://tests/capture_base.gd"
-## 真实掷点。四个职业各试穿一件，再查看技能、锻造和图鉴；定心由手镯触发跨部位冲突。
+## 真实掷点。四个职业各试穿一件，再查看技能、锻造和图鉴；定心由项链触发跨部位冲突。
 func _capture_pact_affixes() -> void:
 	_real_spawns()
 	var dev := Game.dev_mode
@@ -27,12 +27,12 @@ func _capture_pact_affixes() -> void:
 		var spec: Array = {
 			"sorceress":["knight_blade",1579,"thunder_strike","pact_life"],
 			"archer":["knight_blade",2857,"pin_feather","pact_split"],
-			"steamwright":["iron_bracer",4214,"steam_bolt","pact_steady"],
-			"warrioress":["training_sword",1726,"moon_hook","pact_slow"]
+			"steamwright":["constellation_chain",678,"steam_bolt","pact_steady"],
+			"warrioress":["wolf_fang_dagger",853,"moon_hook","pact_slow"]
 		}[role]
 		var id: String = spec[2]
 		if role == "steamwright":
-			var other := _add(inv,_roll("training_sword",40019))
+			var other := _add(inv,_roll("wolf_fang_dagger",111802))
 			inv.equip_from(other)
 			id = ArtAffixes.target("art_crit",role)
 		var piece := _roll(spec[0],spec[1])

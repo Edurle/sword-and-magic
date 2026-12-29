@@ -1,6 +1,6 @@
 class_name VariableAffixes
 extends RefCounted
-## gear.json 的 affix.variable。按稀有度加权掷行数，再从前后缀中交替抽取。
+## gear.json 的 affix.variable。按稀有度加权掷行数，再从前后缀中交替抽取。白装的空权重表表示零行。
 ## 字典只保存词条属性对应的修饰名，装备仍按原来的物品 id 查找、装备和兑换。
 var lines := {}
 var prefixes := {}
@@ -11,6 +11,9 @@ func parse(data: Dictionary, fail: Callable) -> void:
 	if rules is Dictionary:
 		for key: String in rules:
 			var weights: Variant = rules[key]
+			if key == "common" and weights is Array and weights.is_empty():
+				lines[key] = []
+				continue
 			if not ItemDB.has_rarity(key) or key == "epic" or not _weights(weights):
 				fail.call("affix.variable.lines.%s 需要一组有效的行数权重，史诗不使用散件规则" % key)
 				continue
@@ -45,12 +48,16 @@ func accepts(def: ItemDef) -> bool:
 
 func limits(def: ItemDef) -> Vector2i:
 	var weights: Array = lines[def.rarity]
+	if weights.is_empty():
+		return Vector2i.ZERO
 	var minimum := 1
 	while weights[minimum - 1] == 0:
 		minimum += 1
 	return Vector2i(minimum, weights.size())
 
 func count(def: ItemDef, rng: RandomNumberGenerator) -> int:
+	if lines[def.rarity].is_empty():
+		return 0
 	var weights: Array = lines[def.rarity]
 	var total := 0
 	for weight in weights:
@@ -77,15 +84,21 @@ func balance(pool: Array[Dictionary], taken: Dictionary) -> Array[Dictionary]:
 
 func title(stack: ItemStack) -> String:
 	var base := I18n.t(stack.def.display_name)
-	if stack.affixes.is_empty() or not accepts(stack.def) or limits(stack.def).y > 2:
+	if stack.affixes.is_empty() or not accepts(stack.def) or stack.def.rarity not in ["common", "uncommon"]:
 		return base
 	var parts := PackedStringArray([base])
+	# 长词表只取每侧最强的一条作为修饰名，不把五个词都堆在地面标签上。
+	var best := {}
 	for line in stack.affixes:
 		var entry := GearDB.affix_entry(str(line.id))
 		if entry.is_empty():
 			continue
-		if prefixes.has(entry.stat):
-			parts.insert(0, I18n.t(prefixes[entry.stat]))
-		elif suffixes.has(entry.stat):
-			parts.append(I18n.t(suffixes[entry.stat]))
+		var side := prefixes.has(entry.stat)
+		var rank := GearDB.affix_tier(entry, stack.def, line.value)
+		if not best.has(side) or best[side].rank < rank:
+			best[side] = {"rank":rank, "name":GearDB.affix_modifier(entry.stat)}
+	if best.has(true):
+		parts.insert(0, I18n.t(best[true].name))
+	if best.has(false):
+		parts.append(I18n.t(best[false].name))
 	return " · ".join(parts)

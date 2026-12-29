@@ -88,7 +88,7 @@ func _test_catalog_panel_sources() -> void:
 	book.select_route(-1)
 	_check(book.source == book.sources.size()-1 and not book.route().tiers[book.tier].is_empty(), "CATALOG: route pages wrap and always select an eligible tier")
 	book.choose(ItemDB.item("training_sword"))
-	_check(book.sources.is_empty() and not book.notes(2).is_empty() and book.notes(1).has(I18n.f("Affixes %d–%d  ·  Prefixes & suffixes", [1,2])), "CATALOG: town-only gear has random stats and no farm route")
+	_check(book.sources.is_empty() and not book.notes(2).is_empty() and book.notes(1).has(WhiteSockets.catalog()[0]), "CATALOG: town-only white gear shows socket recipes and no farm route")
 	await _drop(main)
 
 func _catalog_click(control: Control) -> void:
@@ -114,7 +114,7 @@ func _test_catalog_panel_map() -> void:
 	_check(g.goals.stars == [ID] and c.book.results.size() == 1 and c._star.visible, "CATALOG: favorite and isolate with two clicks")
 	await _catalog_click(c._tabs[1])
 	await _catalog_click(c._tiers[3])
-	_check(c.tab == 1 and c.book.tier == 3 and c._notes.get_parsed_text().contains(I18n.f("First affix %s", ["+30"])), "CATALOG: highest-tier preview shows the true first-affix floor")
+	_check(c.tab == 1 and c.book.tier == 3 and c._notes.get_parsed_text().contains(I18n.f("First affix %s", ["+9"])), "CATALOG: highest-tier preview shows the true first-affix floor")
 	await _catalog_click(c._track)
 	_check(g.goals.matches(ID,FIRST,3) and ui._target_button.visible and c._resume.visible, "CATALOG: pinning the tier updates both menus")
 	await _catalog_click(c._go)

@@ -821,23 +821,23 @@ func _test_affix_config() -> void:
 	var forge := ShopDB.shop("forge")
 	_check(GearDB.errors.is_empty() and ItemDB.errors.is_empty() and ShopDB.errors.is_empty() and GearDB.SERVICES == ["repair", "enhance", "disassemble", "reroll", "imprint"] and forge.offers("reroll"),
 		"AFFIX CONFIG: gear.json, items.json and shops.json load without errors; reroll is the fourth shop service and the forge offers it  %s %s %s" % [str(GearDB.errors), str(ItemDB.errors), str(ShopDB.errors)])
-	_check(GearDB.affix_count("rare") == 1 and GearDB.affix_count("unique") == 2 and GearDB.affix_count("epic") == 3 and GearDB.affix_count("legendary") == 4 and GearDB.affix_count("common") == 0 and GearDB.affix_count("nope") == 0
-		and GearDB.affix_lines(blade) == 3 and GearDB.affix_lines(earring) == 4 and GearDB.affix_lines(ring) == 3 and GearDB.affix_lines(ItemDB.item("moonlit_sabre")) == 5
-		and GearDB.affix_lines(sword) == 2 and GearDB.affix_lines(potion) == 0 and GearDB.affix_lines(null) == 0,
+	_check(GearDB.affix_count("rare") == 1 and GearDB.affix_count("unique") == 2 and GearDB.affix_count("epic") == 2 and GearDB.affix_count("legendary") == 4 and GearDB.affix_count("common") == 0 and GearDB.affix_count("nope") == 0
+		and GearDB.affix_lines(blade) == 2 and GearDB.affix_lines(earring) == 4 and GearDB.affix_lines(ring) == 3 and GearDB.affix_lines(ItemDB.item("moonlit_sabre")) == 5
+		and GearDB.affix_lines(sword) == 5 and GearDB.affix_lines(potion) == 0 and GearDB.affix_lines(null) == 0,
 		"AFFIX CONFIG: baseline counts apply to excluded gear while variable caps reflect the actual maximum number of lines")
 	var ids := func(def: ItemDef) -> PackedStringArray:
 		var out := PackedStringArray()
 		for e in GearDB.affix_pool_for(def):
 			out.append(str(e["id"]))
 		return out
-	var everywhere := PackedStringArray(["vigor", "mana", "might", "wisdom", "hawk_eye", "keen", "shadow"])
-	_check(GearDB._affix_pool.size() == 49 and GearDB.affix_entry("vigor") == {"id": "vigor", "stat": "hp", "min": 10, "max": 30, "per_level": 4, "weight": 10.0, "slots": [], "rarities": []}
+
+	_check(GearDB._affix_pool.size() == 64 and GearDB.affix_entry("vigor") == {"id": "vigor", "stat": "hp", "min": 10, "max": 30, "per_level": 4, "weight": 10.0, "slots": [], "rarities": []}
 		and GearDB.affix_entry("gale")["slots"] == ["shoes", "belt", "title"] and GearDB.affix_entry("gale")["per_level"] == 0 and GearDB.affix_entry("ember")["slots"] == ["weapon", "necklace", "ring", "magic_stone"]
 		and GearDB.affix_entry("haste")["rarities"] == ["epic", "legendary"] and GearDB.affix_entry("haste")["weight"] == 5.0 and GearDB.affix_entry("nope").is_empty(),
 		"AFFIX CONFIG: the pool reads in order - an entry is its stat, its range, what each level adds, its weight and the slots / rarities it is limited to (nothing written = anywhere); what is not there is an empty entry")
-	_check(ids.call(blade) == everywhere + PackedStringArray(["ember", "haste"]) and "gale" in ids.call(boots) and "ember" in ids.call(ring)
+	_check(ids.call(blade) == PackedStringArray(["might", "haste"]) and "gale" in ids.call(boots) and "ember" in ids.call(ring)
 		and "windsteel" in ids.call(sword) and "haste" not in ids.call(sword) and "gale" not in ids.call(sword) and GearDB.affix_pool_for(potion).is_empty() and GearDB.affix_pool_for(null).is_empty(),
-		"AFFIX CONFIG: epic pools stay intact, the fast common and uncommon attack speed roll is slot specific")
+		"AFFIX CONFIG: epic supporting stats are fixed, the fast uncommon attack speed roll is slot specific")
 	_check(GearDB.affix_range(GearDB.affix_entry("vigor"), 1) == Vector2i(10, 30) and GearDB.affix_range(GearDB.affix_entry("vigor"), 6) == Vector2i(30, 50) and GearDB.affix_range(GearDB.affix_entry("vigor"), 0) == Vector2i(10, 30)
 		and GearDB.affix_range(GearDB.affix_entry("hawk_eye"), 26) == Vector2i(1, 3) and GearDB.affix_range(GearDB.affix_entry("ember"), 11) == Vector2i(13, 19),
 		"AFFIX CONFIG: the range is min ~ max plus what each level adds on both ends - HP 10 ~ 30 at Lv.1, 30 ~ 50 at Lv.6, fire 3 ~ 9 growing to 13 ~ 19 at Lv.11; an entry without per_level stays put")
@@ -965,7 +965,7 @@ func _test_affix_config() -> void:
 		"AFFIX VALIDATION: locks written in the config win where they apply and are pulled into 0 ~ lines - 1 (a legendary may lock three of four whatever it says, a rare none here, an epic falls back to all but one); the default scale serves rarities with none of their own, a piece of a rarity without lines still costs nothing")
 	GearDB._reset()
 	GearDB.ensure_loaded()
-	_check(GearDB.errors.is_empty() and GearDB.affix_lines(blade) == 3 and GearDB._affix_pool.size() == 49 and GearDB.affix_lock_limit(three) == 2 and GearDB._affix_locks.is_empty() and GearDB.affix_reroll_cost(blade) == {"gold": 120, "materials": {"element_shard": 3}},
+	_check(GearDB.errors.is_empty() and GearDB.affix_lines(blade) == 2 and GearDB._affix_pool.size() == 64 and GearDB.affix_lock_limit(three) == 2 and GearDB._affix_locks.is_empty() and GearDB.affix_reroll_cost(blade) == {"gold": 120, "materials": {"element_shard": 3}},
 		"AFFIX VALIDATION: the real rules load again after the small tables - and the locks written for the small ones are gone with them")
 	var sabre_locks := ItemStack.new(sabre)
 	sabre_locks.affixes = [{"id": "vigor", "value": 1}, {"id": "mana", "value": 1}, {"id": "might", "value": 1}, {"id": "wisdom", "value": 1}]
@@ -985,14 +985,14 @@ func _test_affix_config() -> void:
 		{"id": "vigor", "value": 99.0},
 		{"id": "might", "value": "3"},
 		{"id": "mana", "value": 5},
-	], "x", fail)
+	], "x", fail, true)
 	_check(fixed == [{"id": "hawk_eye", "value": 2, "locked": false}, {"id": "vigor", "value": 30, "locked": false}, {"id": "might", "value": 2, "locked": false}] and got.size() == 6
 		and got[0] == "x: ember_blade 的第 1 条词条不是一个对象('junk'), 丢掉" and got[2] == "x: ember_blade 的第 3 条词条('gale')不认识了, 或者这一件的部位 / 稀有度用不上, 丢掉"
 		and got[3] == "x: ember_blade 的第 5 条词条的数值(99)不在 10 ~ 30 里, 夹回来" and got[4] == "x: ember_blade 的第 6 条词条的数值('3')不是一个 >= 1 的整数, 按最少的 2 算"
 		and got[5] == "x: ember_blade 的第 7 条词条这一档的装备只带 3 条, 多出来的丢掉",
 		"AFFIX SAVE: lines that are not objects, unknown or of no use to this piece are dropped; a value outside the range is pulled back and one that is not whole becomes the minimum; what a rarity's count does not hold is dropped - each reported once  %s" % str(got))
 	got.clear()
-	var sixth: Array[Dictionary] = GearDB.fix_affixes(blade, [{"id": "nope", "value": 1}, {"id": "hawk_eye", "value": 2}, {"id": "gale", "value": 1}, {"id": "vigor", "value": 10}, {"id": "might", "value": 2}], "x2", fail)
+	var sixth: Array[Dictionary] = GearDB.fix_affixes(blade, [{"id": "nope", "value": 1}, {"id": "hawk_eye", "value": 2}, {"id": "gale", "value": 1}, {"id": "vigor", "value": 10}, {"id": "might", "value": 2}], "x2", fail, true)
 	var sixth_reports: Array = got.duplicate()
 	got.clear()
 	var locked: Array[Dictionary] = GearDB.fix_affixes(blade, [
@@ -1000,10 +1000,10 @@ func _test_affix_config() -> void:
 		{"id": "vigor", "value": 11},
 		{"id": "might", "value": 2, "locked": true},
 		{"id": "mana", "value": 10, "locked": "yes"},
-	], "y", fail)
+	], "y", fail, true)
 	var locked_reports: Array = got.duplicate()
 	got.clear()
-	var all_locked: Array[Dictionary] = GearDB.fix_affixes(blade, [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "mana", "value": 10, "locked": true}], "z", fail)
+	var all_locked: Array[Dictionary] = GearDB.fix_affixes(blade, [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "mana", "value": 10, "locked": true}], "z", fail, true)
 	var all_reports: Array = got.duplicate()
 	got.clear()
 	var too_many: Array[Dictionary] = GearDB.fix_affixes(ItemDB.item("fault_focus"), [{"id": "vigor", "value": 14, "locked": true}, {"id": "might", "value": 2}], "w", fail)
@@ -1030,10 +1030,10 @@ func _test_affix_config() -> void:
 	var low: Array[Dictionary] = GearDB.fix_affixes(ring, [{"id": "vigor", "value": 1}], "t", fail)
 	_check(low == [{"id": "vigor", "value": 10, "locked": false}] and got == ["t: falcon_ring 的第 1 条词条的数值(1)不在 10 ~ 30 里, 夹回来"], "AFFIX SAVE: a whole value under the minimum is pulled up to it - said once  %s" % str(got))
 	SaveDB.errors = PackedStringArray()
-	var kept: Dictionary = SaveDB._stack({"id": "ember_blade", "count": 1, "affixes": [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2}]}, "存档")   # 整理过的每一条都带着锁定true / false
-	var mended: Dictionary = SaveDB._stack({"id": "ember_blade", "count": 1, "plus": 2, "affixes": [{"id": "vigor", "value": 99, "locked": true}, {"id": "gale", "value": 1}, {"id": "mana", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "hawk_eye", "value": 1, "locked": true}]}, "存档")
+	var kept: Dictionary = SaveDB._stack({"id": "ember_blade", "legacy_roll": true, "count": 1, "affixes": [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2}]}, "存档")   # 整理过的每一条都带着锁定true / false
+	var mended: Dictionary = SaveDB._stack({"id": "ember_blade", "legacy_roll": true, "count": 1, "plus": 2, "affixes": [{"id": "vigor", "value": 99, "locked": true}, {"id": "gale", "value": 1}, {"id": "mana", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "hawk_eye", "value": 1, "locked": true}]}, "存档")
 	var stripped: Dictionary = SaveDB._stack({"id": "scout_jacket", "count": 1, "affixes": [{"id": "vigor", "value": 10}]}, "存档")
-	_check(kept == {"id": "ember_blade", "count": 1, "affixes": [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": false}]} and mended == {"id": "ember_blade", "count": 1, "plus": 2, "affixes": [{"id": "vigor", "value": 30, "locked": true}, {"id": "mana", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": false}]}
+	_check(kept == {"id": "ember_blade", "legacy_roll": true, "epic_roll": EpicMarks.bounds(blade).x, "count": 1, "affixes": [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": false}]} and mended == {"id": "ember_blade", "legacy_roll": true, "epic_roll": EpicMarks.bounds(blade).x, "count": 1, "plus": 2, "affixes": [{"id": "vigor", "value": 30, "locked": true}, {"id": "mana", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": false}]}
 		and stripped == {"id": "scout_jacket", "count": 1} and SaveDB.errors.size() == 5 and _reports(SaveDB.errors, "存档: ember_blade 的第 5 条词条这一档的装备只带 3 条, 多出来的丢掉") and _reports(SaveDB.errors, "存档: ember_blade 的第 1 条词条的数值(99)不在 10 ~ 30 里, 夹回来")
 		and _reports(SaveDB.errors, "存档: ember_blade 的第 2 条词条('gale')不认识了") and _reports(SaveDB.errors, "存档: scout_jacket 的第 1 条词条这一档的装备只带 0 条, 多出来的丢掉")
 		and _reports(SaveDB.errors, "存档: ember_blade 锁着 3 条, 这一档最多锁 2 条, 多出来的解开"),
@@ -1082,7 +1082,7 @@ func _test_affix_rules() -> void:
 			var e := GearDB.affix_entry(str(line["id"]))
 			if e.is_empty():
 				return false
-			var r := GearDB.affix_range(e, def.level)
+			var r := GearDB.roll_range(e, def)
 			if not GearDB.affix_pool_for(def).has(e) or int(line["value"]) < r.x or int(line["value"]) > r.y or bool(line["locked"]) or seen.has(str(e["stat"])):
 				return false
 			seen[str(e["stat"])] = true
@@ -1093,26 +1093,26 @@ func _test_affix_rules() -> void:
 	var lines: Array[Dictionary] = GearDB.roll_affixes(blade, rng)
 	var one: Array[Dictionary] = GearDB.roll_affixes(ring, rng)
 	var two: Array[Dictionary] = GearDB.roll_affixes(earring, rng)
-	_check(lines == [{"id": "keen", "value": 3, "locked": false}, {"id": "vigor", "value": 27, "locked": false}, {"id": "wisdom", "value": 2, "locked": false}] and one.size() in [2, 3] and two.size() in [3, 4]
+	_check(lines.size() == 2 and lines[0].id == "might" and lines[1].id == "haste" and one.size() in [2, 3] and two.size() in [3, 4]
 		and sound.call(lines, blade) and sound.call(one, ring) and sound.call(two, earring),
-		"AFFIX RULES: seeded epic Hit +3 HP +27 Intelligence +2, rare and unique within their new budgets")
+		"AFFIX RULES: seeded epic Strength and Attack Speed, rare and unique within their new budgets")
 	rng.seed = 8501
 	var again: Array[Dictionary] = GearDB.roll_affixes(blade, rng)
 	GearDB.roll_affixes(ring, rng)
 	var earring_again: Array[Dictionary] = GearDB.roll_affixes(earring, rng)
 	var loose: Array[Dictionary] = GearDB.roll_affixes(blade)
-	_check(again == lines and earring_again == two and loose.size() == 3 and sound.call(loose, blade), "AFFIX RULES: the generator is drawn in order - the same seed and the same calls give the same lines; with no generator given the global one is used and the lines are just as sound")
+	_check(again == lines and earring_again == two and loose.size() == 2 and sound.call(loose, blade), "AFFIX RULES: the generator is drawn in order - the same seed and the same calls give the same lines; with no generator given the global one is used and the lines are just as sound")
 	_check(sound.call(GearDB.roll_affixes(sword, rng), sword) and GearDB.roll_affixes(ItemDB.item("potion_hp_small"), rng).is_empty() and GearDB.roll_affixes(null, rng).is_empty(), "AFFIX RULES: the uncommon sword gets lines, consumables and null do not")
 	var all_sound := true
 	var ends := Vector2i(999, -999)
 	var ruby := ItemDB.item("ruby_ring")
 	for i in 400:
 		for line in GearDB.roll_affixes(blade, rng):
-			if str(line["id"]) == "vigor":
+			if str(line["id"]) == "might":
 				ends.x = mini(ends.x, int(line["value"]))
 				ends.y = maxi(ends.y, int(line["value"]))
 		all_sound = all_sound and sound.call(GearDB.roll_affixes(sabre, rng), sabre) and sound.call(GearDB.roll_affixes(ruby, rng), ruby)
-	_check(all_sound and ends == Vector2i(10, 30), "AFFIX RULES: 400 rolls of a legendary weapon (four or five lines) and a legendary ring never repeat a stat on one piece nor leave the range, and HP on the epic weapon does reach both 10 and 30")
+	_check(all_sound and ends == Vector2i(2, 6), "AFFIX RULES: 400 rolls of a legendary weapon (four or five lines) and a legendary ring never repeat a stat on one piece nor leave the range, and Strength on the epic weapon reaches both 2 and 6")
 	var high := true
 	var lv6: Array[Dictionary] = GearDB.roll_affixes(ItemDB.item("knight_blade"), rng)
 	for i in 200:
@@ -1155,10 +1155,11 @@ func _test_affix_rules() -> void:
 	_check(short.size() == 3 and GearDB._stat_of(str(short[0]["id"])) == "hp" and GearDB._stat_of(str(short[2]["id"])) == "hp", "AFFIX RULES: when the pool is too small to keep stats apart, a piece still gets its count - three lines of the only entry there is")
 	GearDB._reset()
 	GearDB.ensure_loaded()
-	_check(GearDB.errors.is_empty() and GearDB._affix_pool.size() == 49 and not GearDB._affix_repeat and GearDB._affix_locks.is_empty(), "AFFIX RULES: the real rules load again after the probes")
+	_check(GearDB.errors.is_empty() and GearDB._affix_pool.size() == 64 and not GearDB._affix_repeat and GearDB._affix_locks.is_empty(), "AFFIX RULES: the real rules load again after the probes")
 
 	# ---- 变换: 锁着的不换, 没锁的每条换一条新的(避开自己原来的属性和别的行的), 换了几条照数
-	var piece := ItemStack.new(blade)
+	var variable_weapon := ItemDB.item("bell_axe")
+	var piece := ItemStack.new(variable_weapon)
 	piece.affixes = [{"id": "keen", "value": 3}, {"id": "vigor", "value": 27}, {"id": "wisdom", "value": 2, "locked": true}]
 	rng.seed = 8502
 	var r: Dictionary = GearDB.reroll_affixes(piece, rng)
@@ -1209,8 +1210,8 @@ func _test_affix_rules() -> void:
 	# ---- 物品栏: 穿着的装备词条算进属性(没穿的、磨损了的不算)
 	var inv := Inventory.new()
 	inv.apply_starter(ItemDB.starter())
-	inv.add(blade)
-	var bagged := _ref_of(inv, "ember_blade")
+	inv.add(variable_weapon)
+	var bagged := _ref_of(inv, "bell_axe")
 	var worn_at := Inventory.Ref.equip("weapon")
 	var grew := func(before: Dictionary, after: Dictionary, add: Dictionary) -> bool:
 		for key in after:
@@ -1232,14 +1233,14 @@ func _test_affix_rules() -> void:
 	var broke: Dictionary = inv.stat_totals()
 	inv.stack_at(worn_at).durability = full
 	var broken_before: float = float(inv.stack_at(worn_at).durability)
-	_check(worn and in_bag == in_bag_plain and grew.call(plain, dressed, adds) and is_equal_approx(float(broke.get("hp", 0.0)), float(plain.get("hp", 0.0)) - float(blade.stats.get("hp", 0.0)))
+	_check(worn and in_bag == in_bag_plain and grew.call(plain, dressed, adds) and is_equal_approx(float(broke.get("hp", 0.0)), float(plain.get("hp", 0.0)) - float(variable_weapon.stats.get("hp", 0.0)))
 		and not broke.has("crit") and is_equal_approx(float(dressed.get("hp", 0.0)), float(plain.get("hp", 0.0)) + 20.0) and broken_before > 0.0,
 		"AFFIX RULES: lines count while the piece is worn and whole - HP +20, Strength +4, Physical Critical Rate +2 on top of the blade's own stats; in the bag or worn out they add nothing (nor do the blade's own stats when it is worn out)")
 
 	# ---- 变换花钱花材料、只报一次; 锁的上限; 什么都不动的那几种
 	var fired := [0]
 	var paid := [0]
-	# 未带词条的套装仍不能转换。初始训练剑现在可以付费首次开启。
+	# 未带词条的套装仍不能转换。蓝装底材可付费开启。
 	inv.add(ItemDB.item("scout_jacket"))
 	var ineligible := _ref_of(inv, "scout_jacket")
 	inv.changed.connect(func() -> void: fired[0] += 1)
@@ -1252,7 +1253,7 @@ func _test_affix_rules() -> void:
 	rng.seed = 8503
 	var done: Dictionary = inv.reroll_affixes(worn_at, rng)
 	var now: Array[Dictionary] = inv.stack_at(worn_at).affixes
-	_check(done == {"result": Inventory.Forge.OK, "changed": 3} and inv.gold == gold0 - 120 and inv.count_of("element_shard") == 2 and fired[0] == 1 and paid[0] == -120 and sound.call(now, blade)
+	_check(done == {"result": Inventory.Forge.OK, "changed": 3} and inv.gold == gold0 - 80 and inv.count_of("element_shard") == 3 and fired[0] == 1 and paid[0] == -80 and sound.call(now, variable_weapon)
 		and now[0]["id"] != "vigor" and now[1]["id"] != "might" and now[2]["id"] != "hawk_eye",
 		"AFFIX RULES: rerolling through the inventory pays the gold and the shards, swaps every unlocked line for another stat and tells the UI once")
 	fired[0] = 0
@@ -1290,7 +1291,7 @@ func _test_affix_rules() -> void:
 		"AFFIX RULES: a piece without lines, one with every line locked, not enough gold or not enough material: nothing is paid, changed or told")
 	# 这一件能用的词条一条都没有(配置改过): 物品栏也拒掉, 不收钱
 	GearDB._reset()
-	GearDB._parse({"affix": {"count": {"epic": 3}, "pool": [{"id": "only", "stat": "hp", "min": 1, "max": 2, "slots": ["shoes"]}], "reroll": {"gold": {"base": 10}, "materials": [{"id": "iron_scrap", "base": 1}]}}})
+	GearDB._parse({"affix": {"count": {"unique": 3}, "pool": [{"id": "only", "stat": "hp", "min": 1, "max": 2, "slots": ["shoes"]}], "reroll": {"gold": {"base": 10}, "materials": [{"id": "iron_scrap", "base": 1}]}}})
 	GearDB._loaded = true
 	inv.add_gold(100)
 	inv.add(ItemDB.item("iron_scrap"), 5)
@@ -1304,7 +1305,7 @@ func _test_affix_rules() -> void:
 	GearDB._reset()
 	GearDB.ensure_loaded()
 	_check(GearDB.errors.is_empty(), "AFFIX RULES: the real rules load again after that probe")
-	_check(inv.affix_reroll_cost(worn_at) == {"gold": 120, "materials": {"element_shard": 3}} and inv.affix_reroll_cost(ineligible) == {"gold": 0, "materials": {}} and inv.affix_reroll_cost(Inventory.Ref.quick(5)) == {"gold": 0, "materials": {}},
+	_check(inv.affix_reroll_cost(worn_at) == {"gold": 80, "materials": {"element_shard": 2}} and inv.affix_reroll_cost(ineligible) == {"gold": 0, "materials": {}} and inv.affix_reroll_cost(Inventory.Ref.quick(5)) == {"gold": 0, "materials": {}},
 		"AFFIX RULES: the inventory names the price of a slot - the worn blade's, nothing for a piece without lines or an empty slot")
 
 	# ---- 随机普通装备与指定史诗分别走散件和固定规则
@@ -1321,17 +1322,17 @@ func _test_affix_rules() -> void:
 	var commons_valid := true
 	var others_ok := true
 	for stack in loot:
-		if stack.def.id == "ember_blade" and stack.affixes.size() == 3:
+		if stack.def.id == "ember_blade" and stack != loot.back() and stack.affixes.size() == 2 and stack.epic_roll > 0:
 			rolled_epic += 1
 			others_ok = others_ok and sound.call(stack.affixes, blade)
-		elif stack.def.id == "ember_blade":
+		elif stack.def.id == "ember_blade" and stack == loot.back() and stack.affixes.size() == 2 and stack.epic_roll > 0:
 			fixed_epic += 1
 		elif stack.def.rarity == "common":
-			commons_valid = commons_valid and sound.call(stack.affixes, stack.def)
+			commons_valid = commons_valid and stack.sockets.size() in [3,4,5] and sound.call(stack.affixes, stack.def)
 		else:
 			others_ok = false
 	_check(loot.size() == 41 and rolled_epic > 10 and rolled_epic < 40 and fixed_epic == 1 and commons_valid and others_ok,
-		"AFFIX RULES: 40 random rolls at Lv.1 with epics as likely as commons - every epic comes with three sound lines, common gear respects its source budget; the Ember Blade written into the drop table comes new, without lines  [%d epic rolled]" % rolled_epic)
+		"AFFIX RULES: all forty mixed rolls and a guaranteed epic respect socket and fixed mark rules")
 	rng.seed = 8505
 	rng.seed = 8504
 	var loot_again: Array[ItemStack] = DropDB.roll("slime", 1, rng)
@@ -1339,7 +1340,7 @@ func _test_affix_rules() -> void:
 	for i in mini(loot.size(), loot_again.size()):
 		var a: ItemStack = loot[i]
 		var b: ItemStack = loot_again[i]
-		same_loot = same_loot and a.def.id == b.def.id and a.count == b.count and a.affixes == b.affixes
+		same_loot = same_loot and a.def.id == b.def.id and a.count == b.count and a.to_save() == b.to_save()
 	_check(same_loot, "AFFIX RULES: the same seed rolls the same loot down to every line (the generator passed in is the one drawn from)")
 	rng.seed = 8505
 	var drawn_piece: ItemStack = DropDB.roll_gear(1, rng)
@@ -1350,7 +1351,7 @@ func _test_affix_rules() -> void:
 		var one_piece: ItemStack = DropDB.roll_gear(60, rng)
 		far_ok = far != null and one_piece != null and sound.call(far.affixes, far.def) and sound.call(one_piece.affixes, one_piece.def)
 	_check(drawn_piece.def.id == "ember_blade" and sound.call(drawn_piece.affixes, blade) and far_ok,
-		"AFFIX RULES: roll_gear alone does the same (the seeded epic with three sound lines); far above every piece's level it falls back to the nearest ones, which carry their lines the same way")
+		"AFFIX RULES: roll_gear alone does the same (the seeded epic with two supporting lines); far above every piece's level it falls back to the nearest ones, which carry their lines the same way")
 	DropDB._reset()
 	DropDB.ensure_loaded()
 	_check(DropDB.errors.is_empty(), "AFFIX RULES: the real drop tables load again after the probe")
@@ -1371,9 +1372,9 @@ func _test_affix_rules() -> void:
 	old["version"] = 5
 	SaveDB.errors = PackedStringArray()
 	var upgraded: Dictionary = SaveDB.sanitize(old)
-	_check(SaveDB.VERSION == 15 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
+	_check(SaveDB.VERSION == 16 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
 		and int(clean["version"]) == SaveDB.VERSION and int(upgraded["version"]) == SaveDB.VERSION and upgraded["player"]["inventory"]["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1},
-		"AFFIX SAVE: the save is version 15 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
+		"AFFIX SAVE: the save is version 16 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 84)
 	var capture_broken: String = _capture_compiles()
@@ -1408,10 +1409,10 @@ func _test_affix_ui() -> void:
 	await _press("toggle_inventory")
 	# ---- 提示框: 带词条的那一块、格子角上的记号
 	var plain := Inventory.Ref.bag("equipment", 0)   # 开局礼包里的铁剑(不带词条)
-	inv.add(ItemDB.item("ember_blade"))
-	var blade := _ref_of(inv, "ember_blade")
+	inv.add(ItemDB.item("bell_axe"))
+	var blade := _ref_of(inv, "bell_axe")
 	var blade_lines: Array[Dictionary] = [{"id": "keen", "value": 2}, {"id": "vigor", "value": 27}, {"id": "wisdom", "value": 2, "locked": true}]
-	var shown: PackedStringArray = PackedStringArray(["Hit Rate +2%", "HP MAX +27", "Intelligence +2  ·  locked"])
+	var shown: PackedStringArray = PackedStringArray(["Suffix · Hit Rate +2%  [1–3]", "Prefix · HP MAX +27  [10–30]", "Prefix · Intelligence +2  [2–6]  ·  locked"])
 	inv.stack_at(blade).affixes = blade_lines.duplicate(true)
 	inv.changed.emit()
 	await _step(1)
@@ -1427,7 +1428,7 @@ func _test_affix_ui() -> void:
 	await _press("switch_language")
 	await _mouse_move(OUTSIDE)
 	await _mouse_move(at.call(blade))
-	_check(I18n.current() == "en" and zh_tip == PackedStringArray(["命中率 +2%", "最大HP +27", "智力 +2  ·  已锁定"]) and texts.call(items._tt_affix) == shown,
+	_check(I18n.current() == "en" and zh_tip == PackedStringArray(["后缀 · 命中率 +2%  [1–3]", "前缀 · 最大HP +27  [10–30]", "前缀 · 智力 +2  [2–6]  ·  已锁定"]) and texts.call(items._tt_affix) == shown,
 		"AFFIX UI (Chinese): the lines and the locked mark follow the language, in both directions")
 	# 物品栏第 4 行还锁着: 停上去是"怎么开"的提示框, 词条那一块跟着别的收起来; 回到那一件又出来
 	var locked_slot := Inventory.Ref.bag("equipment", inv.open_rows * int(Inventory.TAB_GRID.x))
@@ -1474,7 +1475,8 @@ func _test_affix_ui() -> void:
 	for r in inv.equipment_refs():
 		if GearDB.can_roll_blank(inv.stack_at(r)):
 			blanks += 1
-	_check(blanks > 0 and shop_ui.tab() == ShopUI.Tab.REROLL and shop_ui.tab_button(6).text == "Reroll" and shop_ui.reroll_piece() == null and shop_ui.row_count() == blanks
+	blanks -= 1   # 新加的斧子也能首次开启，下文单独统计。
+	_check(blanks > 0 and shop_ui.tab() == ShopUI.Tab.REROLL and shop_ui.tab_button(6).text == "Reroll" and shop_ui.reroll_piece() == null and shop_ui.row_count() == blanks + 1
 		and shop_ui.row(0).note_text().contains("Roll first affixes") and shop_ui.hint_text() == "Click: pick a piece of gear" and not shop_ui.ticket_button().is_visible_in_tree(),
 		"AFFIX UI: eligible unrolled gear is listed when there are no existing lines")
 	# 列表
@@ -1484,10 +1486,10 @@ func _test_affix_ui() -> void:
 	inv.stack_at(ring).affixes = [{"id": "mana", "value": 12}]
 	inv.changed.emit()
 	await _step(1)
-	var bi: int = row_of.call("ember_blade")
+	var bi: int = row_of.call("bell_axe")
 	var ri: int = row_of.call("falcon_ring")
-	_check(shop_ui.row_count() == blanks + 2 and bi == 0 and ri == 1 and shop_ui.row(0).name_text() == "Ember Blade" and shop_ui.row(0).note_text() == "3 lines  ·  1 locked"
-		and shop_ui.row(0).right_text() == "120 G + 3 Elemental Shard" and shop_ui.row(0).too_dear and shop_ui.row(1).name_text() == "Falcon Ring" and shop_ui.row(1).note_text() == "1 line"
+	_check(shop_ui.row_count() == blanks + 2 and bi == 0 and ri == 1 and shop_ui.row(0).name_text() == "Bellkeeper's Axe" and shop_ui.row(0).note_text() == "3 lines  ·  1 locked"
+		and shop_ui.row(0).right_text() == "80 G + 2 Elemental Shard" and shop_ui.row(0).too_dear and shop_ui.row(1).name_text() == "Falcon Ring" and shop_ui.row(1).note_text() == "1 line"
 		and shop_ui.row(1).right_text() == "60 G + 2 Elemental Shard" and shop_ui.row(1).too_dear,
 		"AFFIX UI: the list names each piece with how many lines it carries and how many are locked, the price of a reroll on the right; with no shards in the bag every line is too dear")
 	inv.add(ItemDB.item("element_shard"), 9)
@@ -1495,14 +1497,14 @@ func _test_affix_ui() -> void:
 	await _step(1)
 	var affordable: bool = not shop_ui.row(0).too_dear and not shop_ui.row(1).too_dear
 	await hover_row.call(bi)
-	_check(affordable and tooltip.visible and items._tt_affix.visible and texts.call(items._tt_affix) == shown and items._tt_price.text == "Cost  120 G + 3 Elemental Shard"
+	_check(affordable and tooltip.visible and items._tt_affix.visible and texts.call(items._tt_affix) == shown and items._tt_price.text == "Cost  80 G + 2 Elemental Shard"
 		and items._tt_hint.text == "Click: pick a piece of gear", "AFFIX UI: with the shards in the bag the lines are affordable; hovering one shows the piece's tooltip with its lines and the reroll's price")
 	# 进到某一件的词条里
 	await click_row.call(bi)
-	_check(same.call(shop_ui.reroll_piece(), blade) and shop_ui.row_count() == 5 and shop_ui.row(0).name_text() == "Ember Blade" and shop_ui.row(0).note_text() == "3 lines  ·  1 locked" and shop_ui.row(0).right_text() == "Back"
-		and shop_ui.row(1).name_text() == "Hit Rate +2%" and shop_ui.row(1).note_text() == "" and shop_ui.row(1).right_text() == "Lock" and shop_ui.row(2).name_text() == "HP MAX +27" and shop_ui.row(2).right_text() == "Lock"
-		and shop_ui.row(3).name_text() == "Intelligence +2" and shop_ui.row(3).note_text() == "locked" and shop_ui.row(3).right_text() == "Unlock"
-		and shop_ui.row(4).name_text() == "Reroll the unlocked lines" and shop_ui.row(4).note_text() == "2 of 3 lines" and shop_ui.row(4).right_text() == "120 G + 3 Elemental Shard" and not shop_ui.row(4).too_dear
+	_check(same.call(shop_ui.reroll_piece(), blade) and shop_ui.row_count() == 5 and shop_ui.row(0).name_text() == "Bellkeeper's Axe" and shop_ui.row(0).note_text() == "3 lines  ·  1 locked" and shop_ui.row(0).right_text() == "Back"
+		and shop_ui.row(1).name_text() == "Suffix · Hit Rate +2%  [1–3]" and shop_ui.row(1).note_text() == "" and shop_ui.row(1).right_text() == "Lock" and shop_ui.row(2).name_text() == "Prefix · HP MAX +27  [10–30]" and shop_ui.row(2).right_text() == "Lock"
+		and shop_ui.row(3).name_text() == "Prefix · Intelligence +2  [2–6]" and shop_ui.row(3).note_text() == "locked" and shop_ui.row(3).right_text() == "Unlock"
+		and shop_ui.row(4).name_text() == "Reroll the unlocked lines" and shop_ui.row(4).note_text() == "2 of 3 lines" and shop_ui.row(4).right_text() == "80 G + 2 Elemental Shard" and not shop_ui.row(4).too_dear
 		and shop_ui.hint_text() == "Click a line: lock / unlock it      Reroll: the unlocked lines change at random",
 		"AFFIX UI: clicking a piece opens its lines - the piece on top (Back), one line each with Lock, the locked one marked and offering Unlock, and the Reroll line with how many of the lines change and the price")
 	# 锁 / 解锁
@@ -1515,7 +1517,7 @@ func _test_affix_ui() -> void:
 	var unlocked_again: bool = inv.stack_at(blade).locked_affixes() == 1 and shop_ui.row(1).right_text() == "Lock" and shop_ui.row(2).right_text() == "Lock" and shop_ui.row(4).note_text() == "2 of 3 lines"
 	_check(locked_one and still_free and unlocked_again, "AFFIX UI: clicking a line locks it (the header counts it, and with the two locks taken the last free line offers a dash instead of Lock), clicking a locked one unlocks it")
 	await hover_row.call(3)
-	var line_tip: bool = tooltip.visible and texts.call(items._tt_affix) == shown and items._tt_price.text == "Cost  120 G + 3 Elemental Shard"
+	var line_tip: bool = tooltip.visible and texts.call(items._tt_affix) == shown and items._tt_price.text == "Cost  80 G + 2 Elemental Shard"
 	await _mouse_move(OUTSIDE)
 	_check(line_tip, "AFFIX UI: hovering a line shows the piece's tooltip the same way")
 	await click_row.call(0)
@@ -1526,7 +1528,7 @@ func _test_affix_ui() -> void:
 	seed(8506)
 	await click_row.call(4)
 	var after: Array[Dictionary] = (inv.stack_at(blade).affixes as Array).duplicate(true)
-	_check(same.call(shop_ui.reroll_piece(), blade) and shop_ui.status_text() == "Rerolled  ·  2 lines changed  ·  -120 G" and inv.gold == gold0 - 120 and inv.count_of("element_shard") == 6
+	_check(same.call(shop_ui.reroll_piece(), blade) and shop_ui.status_text() == "Rerolled  ·  2 lines changed  ·  -80 G" and inv.gold == gold0 - 80 and inv.count_of("element_shard") == 7
 		and after[2] == {"id": "wisdom", "value": 2, "locked": true} and after[0]["id"] != "hawk_eye" and after[1]["id"] != "vigor" and GearDB._stat_of(str(after[0]["id"])) != GearDB._stat_of(str(after[1]["id"]))
 		and shop_ui.row(4).note_text() == "2 of 3 lines",
 		"AFFIX UI: the Reroll line changes the unlocked lines for gold and shards - the status line says how many and what it cost - and the locked line is still there")
@@ -1543,7 +1545,7 @@ func _test_affix_ui() -> void:
 	inv.gold = 0
 	inv.changed.emit()
 	await _step(1)
-	var broke_rows: bool = shop_ui.row(4).too_dear and shop_ui.row(4).right_text() == "120 G + 3 Elemental Shard"
+	var broke_rows: bool = shop_ui.row(4).too_dear and shop_ui.row(4).right_text() == "80 G + 2 Elemental Shard"
 	await click_row.call(4)
 	var no_gold: bool = shop_ui.status_text() == "Not enough gold"
 	inv.gold = gold0
@@ -1588,13 +1590,13 @@ func _test_affix_ui() -> void:
 	await _step(2)
 	var bl: ItemStack = inv.stack_at(blade)
 	var zh_page: bool = (shop_ui.tab_button(6).text == "转换" and shop_ui.row(0).note_text() == "3 条  ·  2 条锁着" and shop_ui.row(0).right_text() == "返回"
-		and shop_ui.row(1).name_text() == GearDB.affix_line_text(bl.affixes[0]) and shop_ui.row(1).note_text() == "已锁定" and shop_ui.row(1).right_text() == "解锁"
-		and shop_ui.row(2).right_text() == "—" and shop_ui.row(4).name_text() == "转换没锁的几条" and shop_ui.row(4).note_text() == "1 / 3 条" and shop_ui.row(4).right_text() == "120 G + 3 元素碎片"
+		and shop_ui.row(1).name_text() == GearDB.affix_caption(bl.affixes[0], bl.def) and shop_ui.row(1).note_text() == "已锁定" and shop_ui.row(1).right_text() == "解锁"
+		and shop_ui.row(2).right_text() == "—" and shop_ui.row(4).name_text() == "转换没锁的几条" and shop_ui.row(4).note_text() == "1 / 3 条" and shop_ui.row(4).right_text() == "80 G + 2 元素碎片"
 		and shop_ui.hint_text() == "左键点一条: 锁定 / 解开      转换: 没锁的几条随机换掉")
 	var zh_gold: int = inv.gold
 	seed(8508)
 	await click_row.call(4)
-	var zh_done: bool = shop_ui.status_text() == "转换了  ·  1 条换了  ·  -120 G" and inv.gold == zh_gold - 120
+	var zh_done: bool = shop_ui.status_text() == "转换了  ·  1 条换了  ·  -80 G" and inv.gold == zh_gold - 80
 	await _mouse_click(shop_ui.tab_button(6).get_global_rect().get_center())   # 点着当前的页签: 不换页, 还在这一件的词条里
 	var zh_stays: bool = same.call(shop_ui.reroll_piece(), blade)
 	await click_row.call(0)
@@ -1615,12 +1617,13 @@ func _test_affix_ui() -> void:
 	await click_row.call(bi)
 	var kept_lines := (inv.stack_at(blade).affixes as Array).duplicate(true)
 	inv.stack_at(blade).affixes = []
+	inv.stack_at(blade).quality = 100
 	inv.changed.emit()
 	await _step(1)
-	var emptied: bool = shop_ui.reroll_piece() == null and shop_ui.row_count() == blanks and row_of.call("ember_blade") == -1
+	var emptied: bool = shop_ui.reroll_piece() == null and shop_ui.row_count() == blanks and row_of.call("bell_axe") == -1
 	inv.stack_at(blade).affixes.clear()
 	(inv.stack_at(blade).affixes as Array).assign(kept_lines)
-	_check(back_en and reopened and emptied, "AFFIX UI: back in English the page reads as before; a shop closed and opened again starts the page at the list; a piece whose lines are gone while open drops back to the list and is not listed")
+	_check(back_en and reopened and emptied, "AFFIX UI: back in English the page reads as before; a shop closed and opened again starts the page at the list; a piece whose lines are gone while open cannot be rolled again when it already has quality")
 	_check(zh_page and zh_done and zh_stays,
 		"AFFIX UI (Chinese): the page, the counts, Lock / Unlock / locked, the Reroll line, the hint and the status sentence are all in Chinese; clicking the page's own tab stays where it is")
 	await _drop(main)

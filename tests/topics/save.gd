@@ -37,8 +37,8 @@ func _test_gear_save() -> void:
 	full["player"]["inventory"] = kit.to_save()
 	var clean: Dictionary = SaveDB.sanitize(full)["player"]["inventory"]
 	_check(SaveDB.errors.is_empty() and int(clean["expanded"]) == 3 and clean["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1}
-		and clean["equipped"]["weapon"] == {"id": "training_sword", "count": 1} and clean["equipped"]["shoes"] == {"id": "leather_boots", "count": 1},
-		"GEAR SAVE: a plain piece is id and count only - reinforcement and durability are written just when they are not the default  %s" % str(SaveDB.errors))
+		and clean["equipped"]["weapon"] == {"id": "training_sword", "count": 1, "sockets":["","",""]} and clean["equipped"]["shoes"] == {"id": "leather_boots", "count": 1, "sockets":["","",""]},
+		"GEAR SAVE: plain blue piece has id and count, white starters keep three empty sockets - reinforcement and durability are written just when they are not the default  %s" % str(SaveDB.errors))
 
 	# 版本 1 的存档(没有装备的实例数据、没写开了几行)照读
 	var old := _sample_save()

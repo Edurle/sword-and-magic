@@ -16,11 +16,11 @@ func _test_variable_tooltip() -> void:
 	var sword := ItemDB.item("iron_sword")
 	var low := ItemStack.new(sword)
 	low.quality = 90
-	low.affixes = [{"id": "keen", "value": 1}]
+	low.affixes = [{"id": "blue_footing", "value": 1}]
 	var high := ItemStack.new(sword)
 	high.quality = 110
 	high.plus = 2
-	high.affixes = [{"id": "keen", "value": 3}]
+	high.affixes = [{"id": "blue_footing", "value": 3}]
 	items.show_item_tooltip(sword, "", "", low)
 	var low_stats := _texts(items._tt_stats)
 	var low_tint: Color = items._tt_affix.get_child(0).get_theme_color("font_color")
@@ -48,12 +48,12 @@ func _test_variable_counter() -> void:
 	var before := inv.to_save()
 	shop._on_row_hover(shop.row(0), true)
 	var preview := _texts(items._tt_extra)
-	_check(preview.contains("90–110%") and preview.contains("Affixes") and preview.contains("on purchase") \
+	_check(preview.contains("90–110%") and preview.contains("3–5 sockets") and preview.contains("on purchase") \
 		and items._comparison.visible and not items._tt_affix.visible and before == inv.to_save(), "stock shows purchase ranges and compares base stats without a free roll")
 	var ref := _ref_of(inv, "iron_sword")
 	var piece := inv.stack_at(ref)
 	piece.quality = 106
-	piece.affixes = [{"id": "keen", "value": 2}]
+	piece.affixes = [{"id": "blue_footing", "value": 2}]
 	inv.sell("forge", ref)
 	shop._select_tab(ShopUI.Tab.BUYBACK)
 	var floor_item := GroundItem.new()

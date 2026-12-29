@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：835 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：851 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 1533 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 1548 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）10771 项、没装 10570 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）10880 项、没装 10679 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -42,10 +42,12 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 - **战斗配置方案** 正式技能窗的 `KitPanel` 入口在城镇与训练场开放。存档 v13 的 `player.kits` 每人六格，空格不写。`BattleKits` 预览与切换分别调用 `KitGear`、`KitSkills`、`KitChart` 试算，三项通过后一次安装，最后发信号。装备只引用 id 和首次登记生成的 uid，回购保留标识，重号清除。技能方案不存 SP、重置次数、冷却，星盘不存收藏、词缀与材料。训练场只改临时方案，离场随入场快照还原。
 - **训练场方案对比** 每次入场的 `TrialBench` 只留两侧最近一次完整实测。选方案先过整套校验并重建房间，首招、首次支出或首次有效伤害启动 `TimedTrial`，前 3 秒单算爆发。伤害来自 `TrainingReport.scored`，资源和实际削韧来自 `Player.resource_paid` 与 `Monster.poise_eroded`。中途编辑、更换对练条件、重开或死亡不覆盖记录。`TrialPanel` 只在条件一致时计算差值，搭配回看使用开局快照。实测不入档。
 - **装备图鉴与定向刷取** 正式世界地图上的 `CatalogPanel` 与掉落栏共用入口。`GearCatalog` 按职业索引原件，`CatalogInfo` 读取技能改型、词条区间和城镇来源。`GearRoutes` 按地牢、难度和身份反查击杀掉落，随机池与专属独立抽取时按至少一件的概率合并。同一地牢不同难度可能跨出装备等级窗。追踪沿用地图解锁和纹章兑换校验。v14 可选 `goals` 保存收藏与一条在刷路线，`GearGoals` 分别记录实际首领结算、拾取和成功兑换。
-- **散件随机属性** `gear.json` 的 `affix.variable` 为非史诗、非套装装备设置行数权重、前后缀名称和额外词条池。新件通过 `GearDB.generate` 生成，原有定向首条保底只改第一条。商店、掉落和奖励发放时掷点，预览、穿脱、回购和读档不重掷。v15 装备实例的 `quality` 只浮动基础正整数，战斗与比较均读取 `ItemStack.base_stats()`。初始和旧白板可在转换页付费首次开词条。常规重铸保留品质、行数及锁定行。史诗与套装沿用原词条池和原渠道发放规则。
+- **散件随机属性** `gear.json` 的 `affix.variable` 为非史诗、非套装装备设置行数权重、前后缀名称和额外词条池。新件通过 `GearDB.generate` 生成，原有定向首条保底只改第一条。商店、掉落和奖励发放时掷点，预览、穿脱、回购和读档不重掷。v15 装备实例的 `quality` 只浮动基础正整数，战斗与比较均读取 `ItemStack.base_stats()`。无词条的蓝色及以上可变散件可在转换页付费开词条。常规重铸保留品质、行数及锁定行。套装沿用原渠道与词条规则。
 - **散件秘技** `gear.json` 配置四个低权重加级前缀与回响、追技两个后缀。沿用 v15 词条格式。`ArtAffixes` 按 `data/art_affixes.json` 的基础职业绑定解释属性，整套穿戴封顶。学级和费用用 `SkillBook.rank`，实战与试算用 `effective_rank`。`AffixStrike` 在首段放出或其他招式直击无盾目标暴击扣血后排队，按原生攻击的等级、节奏和倍率发出衍生判定。追加不占用施放资源，不能再触发秘技，训练场重置清空待发项。图鉴按本职业搜秘技、技能和修饰名。
 - **代价词缀** `gear.json` 的 `affix.variable.pacts` 配置代价和弹道斜率，四条散件属性在同一随机池中抽取与锁定，沿用 v15。`Inventory` 每种取最高值，同件随机行避开定心和暴击类互斥组合。`PactAffixes` 处理加伤、生命消耗、额外冷却和禁暴判定。沉锋与舍命在手动攻击施放时合计加成，血契替代魔力后另计舍命。`PactSplit` 在星盘、符文和职业分段后只改变仍为单路的技能弹道。`PactText` 展示收益、代价与换装冲突。
 - **条件词缀** `gear.json` 的 `affix.variable.surges` 配置触发时间、计数和生命阈值。散件同名取最高，沿用 v15。`SurgeDodge` 由精准闪避启动，实际无盾直击扣血后才消耗。`SurgeArea` 以施放付费后生命判定纵深，星盘和符文试配预扣候选费用。`SurgeChain` 按单段命中表去重，锁定末击落点，下一拍放中性爆震。训练记录只留触发时的数值，读档和训练重置不会恢复任何待发攻击。
+- **装备分级** `GearDB.generate` 统一处理实掉、购买和奖励。白色散件的 `lines.common` 为空，`WhiteSockets` 按 `white_sockets.json` 生成 3～5 孔与相邻组合，Shift + 右键镶入或收回材料。蓝装走独立池，3～5 条，上限 T2。紫装 2～3 条，普通抽取和重铸保底一条机制。等级按属性值和完整区间计算，蓝装展示及保底用裁剪后的 `roll_range`。
+- **史诗印记** `gear.json` 的 `affix.epic_pairs` 按部位固定两条可重铸的数值。另按原件 id 从 `epic_marks.json` 读唯一触发组合，独立冷却，改刻不转移。训练架试穿取下限。v16 单件存 `sockets` 或 `epic_roll`，已有随机词条的旧白、蓝、史诗保留 `legacy_roll`，不混用新孔位或重铸。
 - **存档** `SaveDB`：每样东西自己的 `to_save()` / `apply_save()`；尺度是"修到能玩"；结构变了 `VERSION` 加一、在 `_upgrade` 里写升级。
 
 ## 配置驱动

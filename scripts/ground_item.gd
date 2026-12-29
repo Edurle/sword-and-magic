@@ -118,6 +118,12 @@ func _caption_suffix() -> String:
 	if stack.count > 1:
 		return " ×" + I18n.num(stack.count)
 	var tags := PackedStringArray()
+	if stack.sockets.size() > 0:
+		tags.append(I18n.f("%d sockets", [stack.sockets.size()]))
+	if stack.epic_roll > 0:
+		tags.append(EpicMarks.title(stack.def))
+	elif stack.def.rarity == "uncommon" and not stack.legacy_roll and not stack.affixes.is_empty():
+		tags.append(I18n.f("Affixes %s", [str(stack.affixes.size())]))
 	for line in stack.affixes:
 		var key := str(GearDB.affix_entry(str(line.get("id",""))).get("stat",""))
 		var tag := ""

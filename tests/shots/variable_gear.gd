@@ -44,8 +44,8 @@ func _capture_variable_gear() -> void:
 	await _step(6)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 204
-	var fast := _example("iron_sword",rng,2,true)
-	var plain := _example("iron_sword",rng,1,false)
+	var fast := _example("iron_sword",rng,5,true)
+	var plain := _example("iron_sword",rng,3,false)
 	var long := _example("moonlit_sabre",rng,5,false)
 	for piece in [fast, plain, long]:
 		inv.add_stack(piece)
@@ -94,7 +94,7 @@ func _capture_variable_gear() -> void:
 func _example(id: String, rng: RandomNumberGenerator, count: int, speed: bool) -> ItemStack:
 	for i in 3000:
 		var stack := GearDB.generate(ItemDB.item(id), rng)
-		if stack.affixes.size() == count and (not speed or stack.affix_stats().get("attack_speed") == 10 and stack.quality >= 101):
+		if stack.affixes.size() == count and (not speed or stack.affix_stats().get("attack_speed") == 8 and stack.quality >= 101):
 			return stack
 	push_error("Missing roll for " + id)
 	return null

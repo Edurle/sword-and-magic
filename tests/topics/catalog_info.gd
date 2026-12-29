@@ -31,10 +31,10 @@ func _test_catalog_info_floor() -> void:
 	for kind: String in ["relic", "job", "random"]:
 		_check(CatalogInfo.affixes(def, 3, kind) == base, "CATALOG: ordinary sources never inherit a targeted floor")
 	for kind: String in ["target", "single", "trophy"]:
-		var health := ItemDB.stat_name("hp") + " +10–+30 · "
+		var resistance := ItemDB.stat_name("res_ice") + " +3–+9 · "
 		var medium := CatalogInfo.affixes(def, 2, kind)
-		_check(medium.has(health + I18n.f("First affix %s", ["+20–+30"])) and medium.has(ItemDB.stat_name("attack_speed") + " +1%–+2% · " + I18n.f("First affix %s", ["+2%"])), "CATALOG: the first affix floor rounds up at tier two")
-		_check(CatalogInfo.affixes(def, 3, kind).has(health + I18n.f("First affix %s", ["+30"])), "CATALOG: highest difficulty caps only the first value")
+		_check(medium.has(resistance + I18n.f("First affix %s", ["+6–+9"])) and medium.has(ItemDB.stat_name("hit") + " +1%–+3%"), "CATALOG: the first affix floor rounds up at tier two")
+		_check(CatalogInfo.affixes(def, 3, kind).has(resistance + I18n.f("First affix %s", ["+9"])), "CATALOG: highest difficulty caps only the first value")
 
 func _test_catalog_info_sources() -> void:
 	var sources := CatalogInfo.outside(ItemDB.item("training_sword"), "warrioress")

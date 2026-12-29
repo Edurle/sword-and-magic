@@ -13,7 +13,7 @@ extends RefCounted
 ##     id            怪物表(data/monsters.json)里怪物的 drop_table 填的就是它
 ##     gear_chance   可选, 掉一件随机装备的概率; 不写用 gear.chance
 ##     gear_rolls    可选, 掷几次随机装备(默认 1); Boss 可以多掷几次
-##     掷出来的随机装备按稀有度带几条随机词条(gear.json 的 affix, 任务 85; 见 roll_gear); 指定掉落的散件同样生成底材与词条
+##     掷出来的随机装备按稀有度带几条随机词条(gear.json 的 affix, 任务 85; 见 roll_gear); 指定掉落也走 GearDB.generate 的分级规则，白装掷孔、史诗掷印记和配套数值
 ##     drops         固定掉落, 每条各自独立掷一次:
 ##       item         物品的 id(items.json)
 ##       chance       概率, 0 ~ 1
@@ -503,7 +503,7 @@ static func roll(table_id: String, level: int, rng: RandomNumberGenerator = null
 			var def := ItemDB.item(str(e["id"]))
 			if def != null:
 				var count := _randi_range(rng, int(e["min"]), int(e["max"]))
-				if GearDB.variable(def):
+				if GearDB.rolls_on_grant(def):
 					for i in count:
 						result.append(GearDB.generate(def, rng))
 				else:

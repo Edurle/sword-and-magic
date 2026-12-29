@@ -86,17 +86,32 @@
 		"legendary": [ { "id": "element_shard", "count": [15, 25], "per_level": 1 }, { "id": "soul_essence", "count": [2, 4] } ]
 	},
 	"affix": {
+		"epic_pairs": {
+			"weapon": ["might", "haste"],
+			"ring": ["vigor", "hawk_eye"],
+			"necklace": ["wisdom", "mana"],
+			"earring": ["high_tide", "far_sight"],
+			"shoulder": ["wide_current", "frost"],
+			"belt": ["cadence", "wide_current"],
+			"bracelet": ["frost", "keen"],
+			"shoes": ["long_stride", "gale"],
+			"support": ["cadence", "wisdom"],
+			"bottom": ["long_stride", "cadence"],
+			"magic_stone": ["afterglow", "wide_current"]
+		},
 		"variable": {
 			"surges": {"dodge_ms": 3000, "hp_pct": 35, "hits": 5, "chain_ms": 2000},
 			"pacts": {"cooldown_pct": 35, "life_pct": 4, "slope_milli": 220},
 			"lines": {
-				"common": [80,20],
-				"uncommon": [30,70],
+				"common": [],
+				"uncommon": [0,0,35,45,20],
 				"rare": [0,65,35],
 				"unique": [0,0,75,25],
 				"legendary": [0,0,0,80,20]
 			},
 			"prefixes": {
+				"vit": "Hardy",
+				"spi": "Attuned",
 				"surge_area": "Cornered",
 				"surge_dodge": "Fleeting",
 				"pact_steady": "Evenhanded",
@@ -122,6 +137,7 @@
 				"ailment_resist": "Steadfast"
 			},
 			"suffixes": {
+				"crit_resist": "of Deflection",
 				"surge_chain": "of Onslaught",
 				"pact_split": "of Splinters",
 				"pact_life": "of Lifeburn",
@@ -168,6 +184,21 @@
 				{"id": "light_guard", "stat": "res_light", "min": 5, "max": 14, "weight": 6, "slots": ["shoes", "belt", "ring", "necklace", "support"]},
 				{"id": "gloom_guard", "stat": "res_dark", "min": 5, "max": 14, "weight": 6, "slots": ["shoes", "title", "ring", "earring", "magic_stone"]},
 				{"id": "steadiness", "stat": "dmg_reduce", "min": 1, "max": 3, "weight": 5, "slots": ["top", "bottom", "shoulder"]},
+				{"id": "blue_heartwood", "stat": "hp", "min": 10, "max": 30, "per_level": 4, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_dew", "stat": "mp", "min": 10, "max": 30, "per_level": 4, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_sinew", "stat": "str", "min": 2, "max": 7, "per_level": 1, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_clarity", "stat": "int", "min": 2, "max": 7, "per_level": 1, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_hide", "stat": "vit", "min": 3, "max": 9, "per_level": 1, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_chime", "stat": "spi", "min": 3, "max": 9, "per_level": 1, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_barrier", "stat": "ailment_resist", "min": 5, "max": 17, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_footing", "stat": "evasion", "min": 1, "max": 4, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_grip", "stat": "hit", "min": 1, "max": 6, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_balance", "stat": "crit_resist", "min": 2, "max": 8, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_rhythm", "stat": "cd_recovery", "min": 3, "max": 9, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_pulse", "stat": "cast_speed", "min": 4, "max": 10, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_breeze", "stat": "move_speed", "min": 2, "max": 6, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_precision", "stat": "crit", "min": 1, "max": 4, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
+				{"id": "blue_focus", "stat": "mcrit", "min": 1, "max": 4, "per_level": 0, "weight": 8, "rarities": ["uncommon"]},
 				{"id": "windsteel", "stat": "attack_speed", "min": 4, "max": 10, "weight": 10, "slots": ["weapon", "ring", "bracelet"], "rarities": ["common", "uncommon"]},
 				{"id": "sword_dance", "stat": "attack_speed", "min": 2, "max": 5, "weight": 8, "slots": ["weapon", "ring", "bracelet"], "rarities": ["rare", "unique"]},
 				{"id": "blade_arc", "stat": "field_size", "min": 5, "max": 14, "weight": 9, "slots": ["weapon", "shoulder", "belt", "top", "magic_stone"], "rarities": ["common", "uncommon", "rare"]},
@@ -177,7 +208,7 @@
 				{"id": "stride", "stat": "rush_distance", "min": 7, "max": 15, "weight": 9, "slots": ["shoes", "bottom", "shoulder"], "rarities": ["common", "uncommon", "rare"]}
 			]
 		},
-		"count": { "rare": 1, "unique": 2, "epic": 3, "legendary": 4 },
+		"count": { "rare": 1, "unique": 2, "epic": 2, "legendary": 4 },
 		"pool": [
 			{ "id": "vigor", "stat": "hp", "min": 10, "max": 30, "per_level": 4, "weight": 10 },
 			{ "id": "mana", "stat": "mp", "min": 10, "max": 30, "per_level": 4, "weight": 10 },
