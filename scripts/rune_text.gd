@@ -5,6 +5,8 @@ static func lines(id: String) -> PackedStringArray:
 	var r := RuneDB.rule(id)
 	if r.is_empty():
 		return PackedStringArray()
+	if r.has("job"):
+		return JobRuneText.lines(r)
 	var gain := ""
 	var cost := I18n.f("Each hit retains %d%% power.",[int(r.power)])
 	match id:
@@ -36,13 +38,14 @@ static func sample(p: Player, def: SkillDef, id: String) -> Dictionary:
 	var area := motion.ground_area()
 	var timing := I18n.f("%s s",[I18n.num(times.cooldown,2)])
 	if times.charge > 0.0:
-		timing += "   /   "+I18n.f("%s s",[I18n.num((def.cast_time+times.charge)/p._speed_of(def),2)])
+		timing += "   /   "+I18n.f("%s s",[I18n.num((def.cast_time+times.charge)/p._speed_of(def,id),2)])
 	var field := motion.kind == AttackDef.Kind.FIELD
 	var shot := motion.kind == AttackDef.Kind.SHOT
 	var size := area.world_rect(Vector2.ZERO,1).size
 	var reach := "%d × %d" % [roundi(size.x),roundi(size.y)]
 	if shot:
-		reach = I18n.f("%d lanes   ·   %d px",[Projectile.slopes(motion).size(),roundi(motion.range)])
+		var lanes := Projectile.slopes(motion).size()
+		reach = I18n.f("1 lane   ·   %d px",[roundi(motion.range)]) if lanes == 1 else I18n.f("%d lanes   ·   %d px",[lanes,roundi(motion.range)])
 		if motion.spread > 0.0:
 			reach += "   ±"+I18n.num(rad_to_deg(atan(motion.spread)),1)+"°"
 	elif field and motion.field_time > motion.interval:

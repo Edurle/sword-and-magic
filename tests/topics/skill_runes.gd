@@ -26,7 +26,7 @@ func _test_rune_options() -> void:
 			if seen.has(def.id) or def.owner_class != role:
 				bad.append(def.id)
 			seen[def.id] = true
-			var options := RuneDB.choices(def)
+			var options := RuneDB.common(def)
 			if options.size() != (4 if def.id in ["falling_sun","wind_hunt"] else 5):
 				bad.append([def.id,options])
 			for id: String in options:
@@ -37,8 +37,8 @@ func _test_rune_options() -> void:
 				if StarText.hits(move) == old or RuneText.lines(id).size() != 2:
 					bad.append([id,def.id])
 	_check(seen.size() == 62 and count == 308 and bad.is_empty(),"RUNES: every offered recipe affects its own attack"+" "+str([count,bad]))
-	_check(RuneDB.choices(SkillDB.skill("void_rift")) == ["bloom","tempo","pursuit","surge","haste"] and not RuneDB.supports(SkillDB.skill("wind_hunt"),"tempo"),"RUNES: repeat fields alone take cadence")
-	_check(RuneDB.choices(SkillDB.skill("whistling_arrow")) == ["fan","twin","pursuit","surge","haste"] and RuneDB.roster("missing").is_empty(),"RUNES: missiles have lanes, unsupported jobs have no list")
+	_check(RuneDB.common(SkillDB.skill("void_rift")) == ["bloom","tempo","pursuit","surge","haste"] and not RuneDB.supports(SkillDB.skill("wind_hunt"),"tempo"),"RUNES: repeat fields alone take cadence")
+	_check(RuneDB.common(SkillDB.skill("whistling_arrow")) == ["fan","twin","pursuit","surge","haste"] and RuneDB.roster("missing").is_empty(),"RUNES: missiles have lanes, unsupported jobs have no list")
 
 func _mage() -> Node2D:
 	var old := Game.new_class

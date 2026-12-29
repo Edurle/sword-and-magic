@@ -207,7 +207,8 @@ func _resource_hint(def: SkillDef, rank: int, oldest: AttackDef.Element) -> Stri
 	if def.spend_sigil:
 		var element := player.draw_sigil(def) if oldest != AttackDef.Element.NONE else AttackDef.Element.NONE
 		return I18n.t(ItemDB.ELEMENT_NAMES[element - 1]) if element != AttackDef.Element.NONE else "−1"
-	if def.quench:
+	var rule := book.rune_rule(def)
+	if def.quench and rule.get("id") != "bank":
 		return I18n.t("Vent") if player.is_overheated() else ""
 	var actual := player.special_cost_for(def,rank)
 	if actual != int(def.special.at(rank)):
@@ -215,7 +216,13 @@ func _resource_hint(def: SkillDef, rank: int, oldest: AttackDef.Element) -> Stri
 	var burn := SteamRelics.burn(player.stars,def)
 	if burn > 0 and player.is_overheated():
 		return "−"+I18n.num(burn,2)+"s"
-	var gain := def.aim_gain + player.arts.value(def.id, "aim")
+	if rule.get("id") == "vent":
+		return "−%d" % (actual+mini(int(rule.amount),maxi(0,floori(player.special)-actual)))
+	if rule.get("id") == "primer":
+		return "×%d" % player.burst_need(def)
+	if rule.get("id") == "bank":
+		return "≥%d" % int(rule.amount) if not def.quench or player.is_overheated() else ""
+	var gain := def.aim_gain + player.arts.value(def.id, "aim") + WeaponRunes.reward(rule,actual)
 	if gain > 0:
 		return "+%d" % gain
 	if def.discharge:
@@ -258,11 +265,11 @@ func _process(delta: float) -> void:
 			state = SkillSlot.Link.OPEN if player._link_ready(view.skill) else SkillSlot.Link.HIT
 		view.link_state = state
 		view.charge_left = player.arts.charge_window(player) if player.arts.finisher.get("skill") == view.skill.id else 0.0
-		view.raging = player.is_bloodthirsty() and (view.skill.hits.any(_has_rage) or view.skill.drive.has("extend") or view.skill.drive.has("reserve"))
-		view.recovering = player.is_weakened() and view.skill.drive.has("recover")
+		view.raging = player.is_bloodthirsty() and (view.skill.hits.any(_has_rage) or view.skill.drive.has("extend") or view.skill.drive.has("reserve") or view.rune == "reckoning")
+		view.recovering = player.is_weakened() and WeaponRunes.recover(view.skill,book.rune_rule(view.skill))
 		var now := maxi(view.rank, 1)
 		view.resource_hint = _resource_hint(view.skill, now, oldest)
-		if view.skill.weaves.is_empty() or not player.burst_ready():
+		if view.skill.weaves.is_empty() or not player.burst_ready(view.skill):
 			view.weave_label = ""
 		else:
 			var form: Dictionary = view.skill.weaves.get(SkillDB.weave_key(mix), {})
@@ -581,7 +588,7 @@ func _show_tooltip(view: SkillSlot) -> void:
 	for child in _tt_rows.get_children():
 		_tt_rows.remove_child(child)
 		child.queue_free()
-	var form := SkillDB.weave(def, player.sigil_mix()) if player.burst_ready() else {}
+	var form := SkillDB.weave(def, player.sigil_mix()) if player.burst_ready(def) else {}
 	if not form.is_empty():
 		_tt_name.text += " · " + I18n.t(form.name)
 		_row(I18n.t("Element"), ItemDB.element_names(form.elements), UiKit.TEXT)
@@ -627,18 +634,20 @@ func _show_tooltip(view: SkillSlot) -> void:
 			var burn := SteamRelics.burn(player.stars,def)
 			if burn > 0 and player.is_overheated():
 				_row(I18n.t("Overheated"),"−"+I18n.num(burn,2)+"s",UiKit.BAD)
-			elif (def.heat >= 0 or player.arts.value(def.id, "heat") != 0) and not def.costs_special():
+			elif book.rune_for(def.id) == "vent":
+				_row(I18n.t("Temperature"),I18n.f("Vent up to %d Heat",[int(book.rune_rule(def).amount)]),UiKit.KEY)
+			elif (def.heat >= 0 or player.arts.value(def.id, "heat") != 0 or book.rune_for(def.id) == "kiln") and not def.costs_special():
 				_row(I18n.t("Temperature"), "+%s" % I18n.num(player.cast_gain(def)), UiKit.KEY)
 			if def.quench:
 				_row(I18n.t("Temperature"), I18n.t("Overheat required"), UiKit.KEY)
 			# 强力法术(配置里的 burst): 把身上的魔法纹章全消耗掉, 至少要攒够几枚; 带属性的技能放出去得一枚这种属性的纹章(有魔法纹章规则的职业才写)
 			if def.bursts_sigils:
-				if player.burst_ready() and not player.stars.legend("archive").is_empty():
-					_row(I18n.t("Sigils"),I18n.f("Oldest %d  ·  %d held",[player.burst_need(),player.sigil_count()]),UiKit.GOOD)
-				elif player.burst_ready():
+				if player.burst_ready(def) and not player.stars.legend("archive").is_empty():
+					_row(I18n.t("Sigils"),I18n.f("Oldest %d  ·  %d held",[SigilRelics.keep(player),player.sigil_count()]),UiKit.GOOD)
+				elif player.burst_ready(def):
 					_row(I18n.t("Sigils"), I18n.f("All sigils  ·  %d held", [player.sigil_count()]), UiKit.GOOD)
 				else:
-					_row(I18n.t("Sigils"), I18n.n("Needs %d sigil  ·  %d held", "Needs %d sigils  ·  %d held", player.burst_need(), [player.burst_need(), player.sigil_count()]), UiKit.BAD)
+					_row(I18n.t("Sigils"), I18n.n("Needs %d sigil  ·  %d held", "Needs %d sigils  ·  %d held", player.burst_need(def), [player.burst_need(def), player.sigil_count()]), UiKit.BAD)
 			elif def.spend_sigil:
 				var e := player.draw_sigil(def)
 				var label := I18n.t("Newest sigil") if player.arts.value(def.id, "newest") > 0 else I18n.t("Oldest sigil")
@@ -693,7 +702,7 @@ func _show_tooltip(view: SkillSlot) -> void:
 			var detail := I18n.f("Wide pull · %s poise", [count]) if hook else I18n.f("Wide strike · %s poise", [count])
 			_row(I18n.t("Bloodthirst"), detail, UiKit.KEY)
 	# 回报只在对应阶段起手并命中才发，图标以外给出准确的条件和时间。
-	var drive := player.arts.drive(def)
+	var drive := WeaponRunes.drive(player,def,book.rune_rule(def))
 	if drive.has("will"):
 		_row(I18n.t("Normal hit"), I18n.f("Will +%s", [I18n.num(drive.will)]), UiKit.KEY)
 	if drive.has("extend"):

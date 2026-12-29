@@ -18,6 +18,8 @@ var _changed := false
 var roster: Array[SkillDef] = []
 var selected: SkillDef
 var choices: Array[String] = []
+var common_count := 0
+var compare_resource := false
 var candidate := ""
 var active := ""
 var current := {}
@@ -97,6 +99,7 @@ func _input(event: InputEvent) -> void:
 func _pick(def: SkillDef) -> void:
 	selected = def
 	choices = RuneDB.choices(def)
+	common_count = RuneDB.common(def).size()
 	candidate = _p.skills.rune_for(def.id)
 	if candidate.is_empty() and not choices.is_empty():
 		candidate = choices[0]
@@ -116,6 +119,11 @@ func sync() -> void:
 	var learned := _p.skills.is_learned(selected.id)
 	current = RuneText.sample(_p,selected,active)
 	preview = RuneText.sample(_p,selected,candidate)
+	compare_resource = RuneDB.JOBS.has(candidate) or RuneDB.JOBS.has(active)
+	if compare_resource:
+		var key := candidate if RuneDB.JOBS.has(candidate) else active
+		current.resource = JobRuneText.resource(_p,selected,active,key)
+		preview.resource = JobRuneText.resource(_p,selected,candidate,key)
 	_back.text = I18n.t("Back to skills")
 	_clear.text = I18n.t("Remove rune")
 	_clear.disabled = active.is_empty()
@@ -138,8 +146,11 @@ func cell(index: int) -> Rect2:
 	return Rect2(75+index%COLUMNS*102,163+floori(index/float(COLUMNS))*94,94,85)
 
 func tab(index: int) -> Rect2:
-	var step := 668.0/maxi(1,choices.size())
-	return Rect2(539+index*step,203,step-9,96)
+	if index >= common_count:
+		var width := 548.0/maxi(1,choices.size()-common_count)
+		return Rect2(659+(index-common_count)*width,275,width-9,49)
+	var step := 668.0/maxi(1,common_count)
+	return Rect2(539+index*step,190,step-9,76)
 
 func _gui_input(event: InputEvent) -> void:
 	if not event is InputEventMouse:
@@ -217,34 +228,46 @@ func _details() -> void:
 		if not _p.stars.bond().is_empty():
 			meta += "    ·    "+BondText.label(_p.stars.bond())
 	_text(920,136,275,meta,17,GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+	if choices.size() > common_count:
+		_text(539,285,110,I18n.t("Class runes"),16,GOLD,HORIZONTAL_ALIGNMENT_CENTER)
+		draw_line(Vector2(643,290),Vector2(643,310),LINE)
 	for i in choices.size():
 		var key := choices[i]
 		var r := tab(i)
 		var tint := RuneDB.tone(key)
 		var chosen := key == candidate
 		_plate(r,INK.lerp(tint,0.17 if chosen else 0.045),tint if chosen or key == _over else LINE,2 if chosen else 1)
-		RuneGlyph.paint(self,key,r.get_center()-Vector2(0,13),1.0)
-		_text(r.position.x+2,r.end.y-34,r.size.x-4,RuneDB.title(key),16,tint if chosen else IVORY,HORIZONTAL_ALIGNMENT_CENTER)
+		if i < common_count:
+			RuneGlyph.paint(self,key,r.get_center()-Vector2(0,12),0.82)
+			_text(r.position.x+2,r.end.y-30,r.size.x-4,RuneDB.title(key),16,tint if chosen else IVORY,HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			var inset := (r.size.x-minf(146,r.size.x-22))*0.5
+			RuneGlyph.paint(self,key,Vector2(r.position.x+inset+22,r.get_center().y),0.74)
+			_text(r.position.x+inset+45,285,r.size.x-2*inset-45,RuneDB.title(key),17,tint,HORIZONTAL_ALIGNMENT_CENTER)
 		if key == active:
 			draw_circle(r.position+Vector2(r.size.x-14,14),5,GREEN)
 	var desc := RuneText.lines(candidate)
 	if desc.is_empty():
 		return
-	_text(541,312,651,desc[0],17,RuneDB.tone(candidate))
+	_text(541,331,651,desc[0],17,RuneDB.tone(candidate))
 	if candidate == "pursuit" or active == "pursuit":
 		desc[1] += "     "+I18n.f("First hit vs airborne targets  ×%s → ×%s",[current.air,preview.air])
-	_text(541,340,651,desc[1],15,ROSE)
-	_plate(Rect2(538,380,660,198),INK,LINE)
-	_text(717,387,229,I18n.t("Before"),15,FAINT,HORIZONTAL_ALIGNMENT_CENTER)
-	_text(973,387,219,I18n.t("After"),15,GREEN,HORIZONTAL_ALIGNMENT_CENTER)
+	_text(541,355,651,desc[1],15,ROSE)
+	_plate(Rect2(538,389,660,191),INK,LINE)
+	_text(717,392,229,I18n.t("Before"),15,FAINT,HORIZONTAL_ALIGNMENT_CENTER)
+	_text(973,392,219,I18n.t("After"),15,GREEN,HORIZONTAL_ALIGNMENT_CENTER)
 	var field: bool = selected.hits[0].kind == AttackDef.Kind.FIELD
 	var shot: bool = selected.hits[0].kind == AttackDef.Kind.SHOT
 	var labels := ["Pulse ratios" if field else "Hit ratios","Skill cost","Cooldown / Cast" if current.charge or preview.charge else "Cooldown","Lanes / Range" if shot else "Area / Interval" if preview.interval else "Width × Depth"]
-	for i in 4:
-		var key: String = ["power","cost","timing","reach"][i]
-		var y := 421+i*38
+	var keys := ["power","cost","timing","reach"]
+	if compare_resource:
+		keys.insert(1,"resource")
+		labels.insert(1,{"archer":"Steady Aim","steamwright":"Temperature","sorceress":"Sigils"}.get(selected.owner_class,"Class effect"))
+	for i in keys.size():
+		var key: String = keys[i]
+		var y := 424+i*(30 if compare_resource else 38)
 		var changed: bool = current[key] != preview[key]
-		draw_line(Vector2(557,y-6),Vector2(1179,y-6),Color("363148"))
+		draw_line(Vector2(557,y-2),Vector2(1179,y-2),Color("363148"))
 		_text(558,y,161,I18n.t(labels[i]),15,GOLD)
 		_text(717,y,229,current[key],16,FAINT,HORIZONTAL_ALIGNMENT_CENTER)
 		_text(947,y,22,"→" if changed else "·",17,GOLD if changed else FAINT)

@@ -3,6 +3,15 @@ extends RefCounted
 ## 符文只编辑这次施放的原生判定。星盘、随行已经生效，职业传奇和珠宝共鸣随后读取结果。
 ## power 是每个受影响段的伤害百分比。支线、反射、零伤害和其他技能的派生段原样保留。
 
+## 实战与试配共用同一顺序。武器系涉及末击、渴战计时，资源系只在这里处理各段倍率。
+static func inscribe(p: Player, def: SkillDef, move: AttackDef, rule: Dictionary, chart: StarBook, live: bool, form: String) -> void:
+	if rule.is_empty():
+		return
+	if rule.get("job","") in ["warrioress","archer"]:
+		WeaponRunes.apply(p,def,move,rule,chart,live,form)
+	else:
+		apply(move,rule)
+
 static func apply(move: AttackDef, rule: Dictionary) -> void:
 	if move == null or move.skill.is_empty() or move.branch or move.returned or rule.is_empty():
 		return
@@ -36,7 +45,7 @@ static func apply(move: AttackDef, rule: Dictionary) -> void:
 				hit.interval *= rule.interval / 100.0
 			"pursuit":
 				hit.aerial += rule.aerial
-			"surge", "haste":
+			"surge", "haste", "kiln", "vent", "bank", "spectrum", "cycle", "primer":
 				pass
 			_:
 				return

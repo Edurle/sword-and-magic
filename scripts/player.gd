@@ -318,6 +318,9 @@ var _spine_looks: Array = []
 var _cast_pending: SkillDef = null
 var _cast_rank := 1
 var _cast_mix: Dictionary = {}
+## 职业符文以支付当时的选择与实际取出的颜色为准。只有读条成功才能结算出手奖励。
+var _cast_rune: Dictionary = {}
+var _cast_ink := 0
 
 func _ready() -> void:
 	add_to_group("player")
@@ -870,9 +873,9 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if def.spend_sigil and _sigils.is_empty():
 		skill_failed.emit(def, I18n.n("Needs %d sigil", "Needs %d sigils", 1, [1]))
 		return false
-	if def.bursts_sigils and not burst_ready():
+	if def.bursts_sigils and not burst_ready(def):
 		# 强力法术: 身上的魔法纹章不够, 放不出来(MP 和冷却都不动)
-		skill_failed.emit(def, I18n.n("Needs %d sigil", "Needs %d sigils", burst_need(), [burst_need()]))
+		skill_failed.emit(def, I18n.n("Needs %d sigil", "Needs %d sigils", burst_need(def), [burst_need(def)]))
 		return false
 	var rank := skills.rank(def.id)
 	var cost := mp_cost(def)
@@ -884,12 +887,14 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		skill_failed.emit(def, I18n.t("Not enough MP"))
 		return false
 	var base_cost := int(def.special.at(rank))
-	var special_cost := BowRelics.cost(self,def,base_cost)
+	var rule := skills.rune_rule(def)
+	var special_cost := WeaponRunes.cost(self,def,base_cost,rule)
 	if special < float(special_cost):
 		var gauge := special_gauge()
 		skill_failed.emit(def, I18n.f("Not enough %s", [I18n.t(gauge.name if gauge != null else "")]))
 		return false
 	var first := oldest_sigil() if arts.value(def.id, "echo") > 0 else AttackDef.Element.NONE
+	var ink := int(oldest_sigil()) if def.bursts_sigils else 0
 	var mix := _take_sigils() if def.bursts_sigils else {}
 	mp -= float(cost)
 	if life > 0:
@@ -903,6 +908,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		gain_special(arts.value(def.id, "restart"))
 	else:
 		spend_special(special if def.discharge else float(special_cost))
+	ArtisanRunes.after_spend(self,rule)
 	var times := skills.timing(def)
 	skills.start_cooldown(def,times.cooldown)
 	if def.resets_cooldowns:
@@ -928,6 +934,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		arts.apply(motion, is_bloodthirsty())
 		if def.spend_sigil:
 			var element := draw_sigil(def)
+			ink = int(element)
 			spent = SigilRelics.spend(self,def,element)
 			for segment: AttackDef in [motion] + motion.segments:
 				segment.elements.append(element)
@@ -947,9 +954,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		if form != "":
 			StarMotion.apply(motion,form,stars.mods(stat_bonuses))
 		# 符文改写已成形的技能。职业传奇可再分箭，双珠共鸣最后取实际末段。
-		var rune := skills.rune_for(def.id)
-		if not rune.is_empty():
-			RuneMotion.apply(motion,RuneDB.rule(rune))
+		RuneMotion.inscribe(self,def,motion,rule,stars,true,form)
 		match stars.jewels.job:
 			"warrioress":
 				forsaken = AxeRelics.cast(self,def,motion)
@@ -961,6 +966,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 				SteamRelics.cast(self,def,motion,heat_before)
 		if form != "" and not StarMotion.rules().is_empty():
 			GemImpact.apply(motion,stars.bond())
+		WeaponRunes.mark(motion,rule,special_cost)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -978,23 +984,26 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	else:
 		start_attack(motion)
 	_drive_strike = null
-	if not forsaken and not def.drive.is_empty() and _bloodthirst() != null:
+	var drive := WeaponRunes.drive(self,def,rule) if not forsaken and _bloodthirst() != null else {}
+	if not drive.is_empty():
 		_drive_strike = _segments.back()
 		_drive_phase = _phase
-		_drive_values = arts.drive(def)
+		_drive_values = drive
 	if motion.cast_time > 0.0:
 		# 读条的技能(任务 70): 现在只是在读条。读完了才真的放出去(_on_cast_finished -> _skill_goes_off), 被打断了就什么都不发——
 		# MP 和冷却出手的那一刻就已经扣了 / 开始走了(上面), 和 DNF 一样不退
 		_cast_pending = def
 		_cast_rank = rank
 		_cast_mix = mix
+		_cast_rune = rule
+		_cast_ink = ink
 		return true
-	_skill_goes_off(def, rank, mix)
+	_skill_goes_off(def, rank, mix, rule, ink)
 	return true
 
 ## 这个技能的动作跟哪个速度(倍率): 写了 "speed": "cast" 的跟施放速度, 别的跟攻速(见 _cast_skill / cast_time)
-func _speed_of(def: SkillDef) -> float:
-	if is_weakened() and def.drive.has("recover") and def.speed != SkillDef.SPEED_CAST:
+func _speed_of(def: SkillDef, rune_override := "@") -> float:
+	if is_weakened() and WeaponRunes.recover(def,skills.rune_rule(def,rune_override)) and def.speed != SkillDef.SPEED_CAST:
 		# 只抵消虚弱本身的减速，装备和其它减速仍生效。
 		return maxf(0.2, 1.0 + float(stat_bonuses.get("attack_speed", 0.0)) / 100.0)
 	return cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
@@ -1009,17 +1018,18 @@ func skill_length(def: SkillDef) -> float:
 
 ## 成功施放获得的资源。温度可由技能覆盖，预览与实战读同一个值。
 func special_cost_for(def: SkillDef, rank: int) -> int:
-	return BowRelics.cost(self,def,int(def.special.at(rank)))
+	return WeaponRunes.cost(self,def,int(def.special.at(rank)),skills.rune_rule(def))
 
-func cast_gain(def: SkillDef) -> float:
-	if def.discharge or def.quench:
-		return 0.0
+func cast_gain(def: SkillDef, rune_override := "@") -> float:
+	return _heat_gain(def,skills.rune_rule(def,rune_override))
+
+func _heat_gain(def: SkillDef, rule: Dictionary) -> float:
 	var base := float(def.heat) if def.heat >= 0 else float(_special_gain.get("cast", 0.0))
-	return maxf(0.0, base + arts.value(def.id, "heat"))
+	return ArtisanRunes.heat(def,rule,maxf(0.0, base + arts.value(def.id, "heat")))
 
 ## 技能真的放出去了(没有读条的: 出手那一刻; 读条的: 读完那一刻): 增益给自己上增益、发 skill_cast(声音 / 脚下的光环 / 回血的飘字, 见 main.gd)、
 ## 强力法术报出纹章的组合、放技能涨特殊能力、带属性的每种得一枚纹章(任务 82 起能带几种; 属性攻击带来的不算——那是人物的不是技能的)。读条被打断的技能走不到这里
-func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
+func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary, rule := {}, ink := 0) -> void:
 	var healed := 0
 	if def.type != SkillDef.Type.ATTACK:
 		healed = _apply_buff(def, rank)
@@ -1028,10 +1038,11 @@ func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
 		battle.note_skill_cast(self)   # 怪物听着反应: 触发条件里写了 foe_cast 的招在这之后的一段窗口里出得了(无色感应那种, 任务 73)
 	if def.bursts_sigils:
 		sigils_burst.emit(def, mix)
-	gain_special(cast_gain(def))
+	gain_special(_heat_gain(def,rule))
 	for e in def.elements:
 		gain_sigil(e - 1)
 	SigilRelics.extra(self,def)
+	ArtisanRunes.release(self,def,rule,ink)
 
 ## 读条读完了(任务 70): 读着条的那个技能这时才真的放出去
 func _on_cast_finished(_entity: Entity, _def: AttackDef) -> void:
@@ -1041,7 +1052,7 @@ func _on_cast_finished(_entity: Entity, _def: AttackDef) -> void:
 	var rank := _cast_rank
 	var mix := _cast_mix
 	_cast_pending = null
-	_skill_goes_off(def, rank, mix)
+	_skill_goes_off(def, rank, mix, _cast_rune, _cast_ink)
 
 # ---------------------------------------------------------------- 技能放出去的东西
 ## 职业重击的落地、蓄力和普通出手都在 _release 交出本次 _timed 的副本。
@@ -1621,13 +1632,16 @@ func sigil_count() -> int:
 	return _sigils.size()
 
 ## 强力法术至少要几枚魔法纹章才放得出(职业表的 burst_min)。这个职业没有魔法纹章规则的时候是 1: 一枚也攒不到(这种职业看不到、学不了强力法术, 见 SkillDef.open_to; 这里只是给个能用的数)
-func burst_need() -> int:
+## 无参数取职业表下限，留档珠宝的取用上限不受引爆影响。
+func burst_need(def: SkillDef = null) -> int:
+	if def != null:
+		return ArtisanRunes.need(self,skills.rune_rule(def))
 	var rules := sigil_rules()
 	return rules.burst_min if rules != null else 1
 
 ## 强力法术现在放不放得出: 身上的魔法纹章够不够 burst_need
-func burst_ready() -> bool:
-	return _sigils.size() >= burst_need()
+func burst_ready(def: SkillDef = null) -> bool:
+	return _sigils.size() >= burst_need(def)
 
 ## 放出了一个带属性的技能: 得一枚这种属性的魔法纹章(element 是 ItemDB.ELEMENTS 的下标), 存在 time 秒(见 _tick_sigils)。
 ## 没有魔法纹章规则的职业 / 攒满了上限的什么都不得
@@ -1952,7 +1966,7 @@ func _queue_skill(button: String, slot := -1) -> bool:
 
 ## 接技预按和快捷栏共用职业门槛，消耗要等实际出手时再验一次。
 func class_ready(def: SkillDef) -> bool:
-	return SteamRelics.available(self,def) and (not def.spend_sigil or not _sigils.is_empty()) and (not def.bursts_sigils or burst_ready())
+	return SteamRelics.available(self,def) and (not def.spend_sigil or not _sigils.is_empty()) and (not def.bursts_sigils or burst_ready(def))
 
 ## 这个技能现在放得出来吗, 只看冷却 / 过热 / 强力法术的纹章够不够 / MP(按身上的魔法纹章加过价) / 特殊能力(人物此刻的状态不算)
 func _is_ready(def: SkillDef) -> bool:

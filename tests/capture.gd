@@ -21,6 +21,7 @@ extends "res://tests/capture_base.gd"
 ## --part=sky_rites 拍苍穹大陆八场首领的预警、应对和反击（175，27 张）。
 ## --part=abyss_rites 拍深渊大陆八场首领的预警、应对和反击（176，27 张）。
 ## --part=terra_rites 拍荒芜大陆八场首领的预警、应对和反击（177，27 张）。
+## --part=job_runes 四职业资源试配与十二枚职业符文（200，13 张）。
 ## --part=skill_runes 试配、星盘叠加、训练与散射实战（199，13 张）。
 ## --part=gem_bonds 双珠共鸣、移孔试配、改型、传奇和词缀对照（198，12 张）。
 ## --part=gem_workshop 普通珠宝鉴定、锁定、重铸和掉落抵扣（197，13 张）。
@@ -465,6 +466,7 @@ const PARTS: Dictionary = {
 	"cancel_flow": "_capture_cancel_flow",
 	"air_combat": "_capture_air_combat",
 	"rating": "_capture_rating",
+	"job_runes": "_capture_job_runes",
 	"skill_runes": "_capture_skill_runes",
 	"gem_bonds": "_capture_gem_bonds",
 	"gem_workshop": "_capture_gem_workshop",
@@ -673,6 +675,7 @@ func _run() -> void:
 	await _run_group("_capture_air_combat")
 	await _run_group("_capture_active_defense")
 	await _run_group("_capture_rating")
+	await _run_group("_capture_job_runes")
 	await _run_group("_capture_skill_runes")
 	await _run_group("_capture_gem_bonds")
 	await _run_group("_capture_gem_workshop")

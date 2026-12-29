@@ -1,0 +1,14 @@
+{
+	"rally": {"job":"warrioress","name":"War drum","color":"ffbe73","power":85,"amount":15},
+	"reckoning": {"job":"warrioress","name":"Sever tide","color":"ff8269","power":145,"amount":1500},
+	"reprieve": {"job":"warrioress","name":"Second wind","color":"88dcf5","power":88,"amount":1250},
+	"nock": {"job":"archer","name":"Steady hand","color":"9cda80","power":82,"amount":12},
+	"shortdraw": {"job":"archer","name":"Short draw","color":"8ae4cb","power":80,"amount":50},
+	"rebate": {"job":"archer","name":"Return flight","color":"f3c978","power":90,"amount":50},
+	"kiln": {"job":"steamwright","name":"Stoke fire","color":"ff8f53","power":86,"amount":20},
+	"vent": {"job":"steamwright","name":"Heat sink","color":"79d7ff","power":82,"amount":20},
+	"bank": {"job":"steamwright","name":"Afterheat","color":"ffca75","power":82,"amount":35},
+	"spectrum": {"job":"sorceress","name":"Mirror ink","color":"a3bdff","power":82,"amount":1},
+	"cycle": {"job":"sorceress","name":"Ink well","color":"d7a2ff","power":85,"amount":1},
+	"primer": {"job":"sorceress","name":"Early burst","color":"ff96c0","power":80,"amount":1}
+}

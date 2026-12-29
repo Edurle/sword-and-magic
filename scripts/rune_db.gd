@@ -4,6 +4,23 @@ extends RefCounted
 ## size、interval、mana、cooldown 是百分比，slope 是每前进一像素的额外纵深，aerial 是浮空加成百分点。
 ## 名称使用翻译键。校验整张表，禁止缺失代价、负时间或不认识的机制。失败时不影响原技能。
 const FILE := "res://data/skill_runes.json"
+## 职业符文共用技能的唯一刻印位。amount 按机制表示点数、百分比、毫秒或纹章枚数。
+## 各项规定所属职业和可安全调整的上限。独立校验，损坏时不影响通用表。
+const JOB_FILE := "res://data/job_runes.json"
+const JOBS := {
+	"rally":["warrioress",40],
+	"reckoning":["warrioress",4000],
+	"reprieve":["warrioress",3000],
+	"nock":["archer",30],
+	"shortdraw":["archer",99],
+	"rebate":["archer",90],
+	"kiln":["steamwright",50],
+	"vent":["steamwright",50],
+	"bank":["steamwright",60],
+	"spectrum":["sorceress",1],
+	"cycle":["sorceress",1],
+	"primer":["sorceress",1],
+}
 const OPTIONS := {
 	"bloom":["size",101,175],"fan":["slope",0.05,0.5],"twin":[],
 	"tempo":["interval",50,99],"pursuit":["aerial",1,100],
@@ -17,9 +34,13 @@ static func ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	var file := FileAccess.open(FILE,FileAccess.READ)
+	_load(JOB_FILE,true)
+	_load(FILE,false)
+
+static func _load(path: String, job: bool) -> void:
+	var file := FileAccess.open(path,FileAccess.READ)
 	var raw: Variant = JSON.parse_string(file.get_as_text()) if file != null else null
-	var issue := validate(raw)
+	var issue := validate_jobs(raw) if job else validate(raw)
 	if not issue.is_empty():
 		errors.append(issue)
 		push_warning("RuneDB: "+issue)
@@ -29,6 +50,21 @@ static func ensure_loaded() -> void:
 		entry.id = id
 		entry.tone = Color(entry.color)
 		_rules[id] = entry
+
+static func validate_jobs(raw: Variant) -> String:
+	if not ConstellationDB._keys(raw,JOBS.keys()):
+		return "职业符文表不完整或有未知效果"
+	for id: String in JOBS:
+		var r: Variant = raw[id]
+		if not ConstellationDB._keys(r,["job","name","color","power","amount"]) or not r.job is String or r.job != JOBS[id][0]:
+			return "职业符文 %s 的字段或职业不符" % id
+		if not r.name is String or r.name.strip_edges().is_empty() or not r.color is String or not Color.html_is_valid(r.color):
+			return "职业符文 %s 缺名称或颜色" % id
+		if not ItemDB.whole_number(r.amount,1) or r.amount > JOBS[id][1]:
+			return "职业符文 %s 的资源变化超出范围" % id
+		if not ItemDB.whole_number(r.power,101 if id == "reckoning" else 1) or r.power > (200 if id == "reckoning" else 99):
+			return "职业符文 %s 的威力不合规则" % id
+	return ""
 
 static func validate(raw: Variant) -> String:
 	if not ConstellationDB._keys(raw,OPTIONS.keys()):
@@ -63,6 +99,20 @@ static func supports(def: SkillDef, id: String) -> bool:
 	if id.is_empty() or rule(id).is_empty() or not eligible(def):
 		return false
 	var first: Dictionary = def.hits[0]
+	if JOBS.has(id):
+		if def.owner_class != rule(id).job:
+			return false
+		match id:
+			"rally","reckoning","reprieve": return first.kind == AttackDef.Kind.MELEE
+			"nock": return not def.costs_special()
+			"shortdraw","rebate": return def.costs_special()
+			"kiln": return not def.quench and not def.discharge and not def.costs_special()
+			"vent": return not def.quench and not def.discharge
+			"bank": return def.quench or def.discharge
+			"spectrum": return not def.elements.is_empty()
+			"cycle": return def.spend_sigil or def.bursts_sigils
+			"primer": return def.bursts_sigils
+		return false
 	match id:
 		"bloom": return first.kind != AttackDef.Kind.SHOT
 		"fan": return first.kind == AttackDef.Kind.SHOT
@@ -76,9 +126,16 @@ static func supports(def: SkillDef, id: String) -> bool:
 		"surge": return def.mp.at(1) > 0.0
 	return true
 
-static func choices(def: SkillDef) -> Array[String]:
+static func common(def: SkillDef) -> Array[String]:
 	var result: Array[String] = []
 	for id: String in OPTIONS:
+		if supports(def,id):
+			result.append(id)
+	return result
+
+static func choices(def: SkillDef) -> Array[String]:
+	var result := common(def)
+	for id: String in JOBS:
 		if supports(def,id):
 			result.append(id)
 	return result

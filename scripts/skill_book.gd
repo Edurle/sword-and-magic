@@ -255,6 +255,11 @@ static func valid_rune(id: String, rune: String, job: String, learned: Dictionar
 func rune_for(id: String) -> String:
 	return runes.get(id,"")
 
+## 试配给出具体候选，空串表示卸下。通过技能书或读档校验后才能进入当前选择。
+func rune_rule(def: SkillDef, candidate := "@") -> Dictionary:
+	var id := rune_for(def.id) if candidate == "@" else candidate
+	return RuneDB.rule(id) if not id.is_empty() and RuneDB.supports(def,id) else {}
+
 func inscribe(id: String, rune: String) -> bool:
 	if rune == rune_for(id):
 		return false

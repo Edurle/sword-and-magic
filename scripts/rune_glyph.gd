@@ -1,6 +1,6 @@
 class_name RuneGlyph
 extends RefCounted
-## 七枚符文共用六边形刻面。内纹表达扩张、分路、重击次数等，技能树和底栏复用小印记。
+## 职业与通用符文共用六边形刻面。内纹表达扩张、分路、重击次数等，技能树和底栏复用小印记。
 static func paint(c: CanvasItem, id: String, pos: Vector2, scale: float) -> void:
 	var tint := RuneDB.tone(id)
 	var rim := PackedVector2Array()
@@ -15,6 +15,34 @@ static func paint(c: CanvasItem, id: String, pos: Vector2, scale: float) -> void
 	c.draw_arc(pos,20*scale,0,TAU,48,Color(tint,0.44),1.0,true)
 	var paths := []
 	match id:
+		"rally":
+			paths = [[Vector2(-12,-4),Vector2(0,-10),Vector2(12,-4),Vector2(0,2),Vector2(-12,-4),Vector2(-12,7),Vector2(0,13),Vector2(12,7),Vector2(12,-4)],[Vector2(0,2),Vector2(0,13)]]
+		"reckoning":
+			paths = [[Vector2(-14,13),Vector2(11,-12)],[Vector2(-7,-5),Vector2(-3,-14),Vector2(12,-11),Vector2(14,3),Vector2(5,7),Vector2(-7,-5)]]
+		"reprieve":
+			paths = [[Vector2(-5,-13),Vector2(-14,-5),Vector2(-5,3)],[Vector2(-14,-5),Vector2(3,-5),Vector2(11,3),Vector2(4,11),Vector2(-4,11)]]
+		"nock","shortdraw":
+			var pull := -11 if id == "nock" else -3
+			paths = [[Vector2(-6,-14),Vector2(5,-8),Vector2(8,0),Vector2(5,8),Vector2(-6,14),Vector2(pull,0),Vector2(-6,-14)],[Vector2(pull,0),Vector2(15,0)]]
+		"rebate":
+			paths = [[Vector2(-13,13),Vector2(11,-11),Vector2(5,-12),Vector2(-7,-4),Vector2(-9,9),Vector2(4,7),Vector2(11,-4),Vector2(11,-11)],[Vector2(-8,1),Vector2(-3,3)]]
+		"kiln","vent":
+			var d := 1 if id == "kiln" else -1
+			for y in [-5,5]:
+				paths.append([Vector2(-10,d*(y+5)),Vector2(0,d*(y-4)),Vector2(10,d*(y+5))])
+			paths.append([Vector2(-8,14*d),Vector2(8,14*d)])
+		"bank":
+			paths = [[Vector2(-5,9),Vector2(-12,2),Vector2(-8,-9),Vector2(-5,-2),Vector2(1,-14),Vector2(11,1),Vector2(5,9),Vector2(-5,9)],[Vector2(-7,14),Vector2(7,14)]]
+		"spectrum":
+			for x in [-1,1]:
+				paths.append([Vector2(2*x,-11),Vector2(14*x,0),Vector2(2*x,11),Vector2(2*x,-11)])
+		"cycle":
+			paths = [[Vector2(8,-8),Vector2(0,-13),Vector2(-11,-1),Vector2(0,12),Vector2(12,0),Vector2(0,0),Vector2(4,4)]]
+		"primer":
+			paths = [[Vector2(0,-9),Vector2(-9,0),Vector2(0,9),Vector2(9,0),Vector2(0,-9)]]
+			for i in 4:
+				var ray := Vector2.UP.rotated(i*PI/2)
+				paths.append([ray*12,ray*16])
 		"bloom":
 			for i in 4:
 				var d := Vector2.RIGHT.rotated(i*PI/2)

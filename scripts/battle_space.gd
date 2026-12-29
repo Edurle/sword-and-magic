@@ -492,6 +492,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster and not hitbox.def.returned:
 				GemImpact.landed(attacker,hitbox.def)
+				WeaponRunes.landed(attacker,hitbox.def)
 				if hitbox.def.kind == AttackDef.Kind.MELEE:
 					axe_contact = true
 				link_poise = attacker.arts.gear_hit(attacker, hitbox.def, target, was_airborne, broken)

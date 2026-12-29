@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：673 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：693 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 1428 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 1441 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）9935 项、没装 9734 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）10045 项、没装 9844 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -38,6 +38,7 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 - **普通珠宝词缀** `GemTraits` 读取 `data/gem_traits.json` 的属性、改型和费用。真实首领结算调用 `JewelCase.earn(id,amount,true)`，首次鉴定，后续抵扣同种珠宝的一次基础重铸。随机流独立于战斗。`roll` 生成候选时付费，`resolve` 决定是否换上。版本 11 的 `stars.jewels.facets` 存当前词缀、候选和抵扣次数。只计算已点亮镶孔上的当前词缀，重铸页另建临时星盘预览。
 - **双珠共鸣** `GemBond` 按两枚已点亮镶孔的环形距离、珠宝类型或配方、已采用词缀推导三档效果，数值在 `data/gem_bonds.json`。星盘与重铸预览用 `StarBook.preview_copy`，共鸣本身不写存档。技能改型、职业传奇处理后，`GemImpact` 只对绑定技能的原生直击生效。牵引或重创看末段，接力共享本次施放的首次无盾扣血标记。训练场只记录实际触发的效果。
 - **技能符文** `RuneDB` 读取 `data/skill_runes.json`。正式技能窗在城镇和训练场开放，`SkillBook` 每个已学攻击技能可选一种，存档 v12 的 `player.skills.runes` 只记非空选择。训练沿用入场快照。费用先算职业与装备，再算符文，最后转血契。冷却与逆时砂共用下限。`RuneMotion` 在星盘改型之后、职业传奇及双珠共鸣之前改写本次攻击。`StarText.project` 试算常态装备和符文，不消耗临时蓄势。
+- **职业专属符文** `RuneDB` 独立校验 `data/job_runes.json`，和通用符文共用每招唯一的刻印位及 v12 存档。`WeaponRunes` 接入战意末击、渴战计时与凝神消耗，命中返还按每次施放共用一份记录，由 `BattleSpace` 确认击前无盾并扣血。`ArtisanRunes` 处理余温、出手升降温和纹章，读条前记录符文与实际消耗的颜色，读条成功后才发放回报。引爆只改所选技能的门槛，留白页仍以职业原始门槛限制消耗数量。
 - **存档** `SaveDB`：每样东西自己的 `to_save()` / `apply_save()`；尺度是"修到能玩"；结构变了 `VERSION` 加一、在 `_upgrade` 里写升级。
 
 ## 配置驱动
