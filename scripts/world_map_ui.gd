@@ -372,8 +372,10 @@ func _locate_gear(stage: String, tier: int) -> void:
 	var diff := WorldDB.difficulty(tier)
 	if d == null or diff == null:
 		return
-	_catalog.hide()
-	_chart.hide()
+	if _catalog != null:
+		_catalog.hide()
+	if _chart != null:
+		_chart.hide()
 	_body.show()
 	_area = WorldDB.area_of(stage)
 	_zoom(_area)

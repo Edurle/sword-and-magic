@@ -39,6 +39,7 @@ extends CanvasLayer
 ## 提示框 / 丢弃确认框里的字在重写的时候翻译, 格子里的部位名在重画的时候翻译(ItemSlot)。
 
 signal attributes_requested
+signal stage_requested(stage: String, tier: int)
 
 ## 格子的大小和间距
 const SLOT := ItemSlot.SIZE
@@ -81,6 +82,8 @@ var _filter_button: Button
 var _chest := ChestPanel.new()
 var _filter := LootFilterPanel.new()
 var _rules: Button
+var _tracking: Button
+var _wishes := WishPanel.new()
 var _organize := OrganizePanel.new()
 var _insight := InsightPanel.new()
 var _tt_insight: Label
@@ -187,6 +190,11 @@ func _ready() -> void:
 	_filter.changed.connect(_filter_changed)
 	add_child(_organize)
 	_organize.closed.connect(_sync_pin)
+	add_child(_wishes)
+	_wishes.closed.connect(_sync_pin)
+	_wishes.changed.connect(_refresh)
+	_wishes.inspect.connect(_compare_wish)
+	_wishes.locate.connect(stage_requested.emit)
 	add_child(_insight)
 	_insight.closed.connect(_sync_pin)
 	if player != null:
@@ -222,7 +230,7 @@ func _filter_changed() -> void:
 	_refresh()
 
 func _panel_open() -> bool:
-	return _socket_panel.visible or _chest.visible or _filter.visible or _organize.visible or _insight.visible
+	return _socket_panel.visible or _chest.visible or _filter.visible or _organize.visible or _insight.visible or _wishes.visible
 
 func _close_panels() -> void:
 	if _socket_panel.visible:
@@ -235,6 +243,8 @@ func _close_panels() -> void:
 		_organize.close()
 	if _insight.visible:
 		_insight.close()
+	if _wishes.visible:
+		_wishes.close()
 
 func _in_town() -> bool:
 	return SharedChest.available(game)
@@ -243,6 +253,9 @@ func _update_actions() -> void:
 	var busy := _hand != null or _targeting != null
 	_sort.disabled = busy
 	_rules.disabled = busy or game == null or game.place is TrainingGround
+	_tracking.disabled = _rules.disabled
+	if _wishes.visible and _tracking.disabled:
+		_wishes.close()
 	if _organize.visible and _rules.disabled:
 		_organize.close()
 	_filter_button.disabled = busy or game == null
@@ -261,6 +274,17 @@ func _prepare_panel() -> bool:
 func _open_rules() -> void:
 	if game != null and not game.place is TrainingGround and _prepare_panel():
 		_organize.open(game)
+		_sync_pin()
+
+func _open_wishes() -> void:
+	if game != null and not game.place is TrainingGround and _prepare_panel():
+		_wishes.open(game)
+		_sync_pin()
+
+## 结果中的实物可在背包其它分页。只借用对比卡，不改原来的搜索和页码。
+func _compare_wish(piece: ItemStack) -> void:
+	if _wishes.visible and not _insight.visible and piece != null and piece in inventory.bag.equipment:
+		_insight.open(player,piece)
 		_sync_pin()
 
 func _open_insight(view: ItemSlot) -> void:
@@ -310,6 +334,8 @@ func _input(event: InputEvent) -> void:
 				_organize.cancel()
 			elif _insight.visible:
 				_insight.cancel()
+			elif _wishes.visible:
+				_wishes.cancel()
 			else:
 				_socket_panel.cancel()
 			get_viewport().set_input_as_handled()
@@ -661,6 +687,8 @@ func _refresh() -> void:
 		_insight.sync()
 	if _organize.visible:
 		_organize.sync()
+	if _wishes.visible:
+		_wishes.sync()
 	if _hand == null or inventory.stack_at(_hand) != _hand_piece:
 		_hand = null
 		_hand_piece = null
@@ -678,7 +706,13 @@ func _refresh() -> void:
 		var view: ItemSlot = _slots[key]
 		var ref: Inventory.Ref = view.get_meta("ref")
 		view.stack = inventory.stack_at(ref)
-		view.reason = player.loot_filter.reason(view.stack, player.class_id) if ref.container == Inventory.Ref.BAG else ""
+		view.tracked = false
+		if ref.container == Inventory.Ref.BAG and view.stack != null:
+			var mark := player.loot_filter.mark(view.stack,player.class_id)
+			view.tracked = mark.wish != ""
+			view.reason = mark.reason
+		else:
+			view.reason = ""
 		view.held = _hand != null and _hand.key() == key
 		# 增幅书选装备(任务 84): 能打的格子描红框
 		view.targetable = book != null and view.stack != null and view.stack.def.type == ItemDef.Type.EQUIPMENT and GearDB.can_amplify(view.stack.def) \
@@ -912,7 +946,8 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 			# I18n.num 接受 float，不能精确表示很大的 64 位整数。
 			_tt_mark.text = I18n.f("Quantity  %s", [str(stack.count)])
 		elif not _hovered.reason.is_empty():
-			_tt_mark.text = I18n.f("Marked  ·  %s", [_hovered.reason])
+			_tt_mark.text = _hovered.reason if _hovered.tracked else I18n.f("Marked  ·  %s", [_hovered.reason])
+	_tt_mark.add_theme_color_override("font_color",LootFilter.TRACK_COLOR if _hovered != null and _hovered.tracked else WardrobeTrim.LIGHT)
 	_tt_mark.visible = not _tt_mark.text.is_empty()
 	_tt_favorite.visible = stack != null and _hovered != null and stack.def.type == ItemDef.Type.EQUIPMENT
 	_tt_insight.visible = _tt_favorite.visible and (_hovered.get_meta("ref") as Inventory.Ref).container == Inventory.Ref.BAG
@@ -1544,18 +1579,23 @@ func _tool(bar: Container, text: String, action: Callable, tab := false) -> Butt
 func _add_actions(bar: HBoxContainer) -> void:
 	_chest_button = _tool(bar, "", _open_panel.bind(true))
 	_filter_button = _tool(bar, "", _open_panel.bind(false))
+	_tracking = _tool(bar, "", _open_wishes)
 	if not Game.dev_mode:
 		_chest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_filter_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_tracking.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _browser_text() -> void:
 	_search.placeholder_text = I18n.t("Search this category")
 	_valuable.text = I18n.t("Only marked")
 	_favorite.text = "" if Game.dev_mode else I18n.t("Favorites")
 	_favorite.tooltip_text = I18n.t("Ctrl + right-click to favorite and lock")
-	_chest_button.text = I18n.t("Shared chest")
-	_chest_button.tooltip_text = I18n.t("Available in town")
-	_filter_button.text = I18n.t("Loot filter")
+	_chest_button.text = I18n.t("Vault")
+	_chest_button.tooltip_text = I18n.t("Shared chest")+"  ·  "+I18n.t("Available in town")
+	_filter_button.text = I18n.t("Filter")
+	_filter_button.tooltip_text = I18n.t("Loot filter")
+	_tracking.text = I18n.t("Track")
+	_tracking.tooltip_text = I18n.t("Gear search & tracking")
 	_rules.text = I18n.t("Rules")
 	_rules.tooltip_text = I18n.t("Automatic sorting rules")
 	_first.tooltip_text = I18n.t("First page")

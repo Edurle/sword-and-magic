@@ -18,6 +18,7 @@ var stack: ItemStack:
 		_caption_count = 0
 		_revision = -1
 		watch_reason = ""
+		wish_name = ""
 		_hidden = false
 		visible = true
 ## 在玩家的拾取范围内而且是最近的一件: 脚下高亮，名牌显示实际绑定的拾取键
@@ -38,6 +39,7 @@ var label_above := false:
 ## 人物从物品栏扔出来的不是; 换房间时收走再放回, 来路不变(Dungeon._stash / _put_back 带着它)
 var dropped := false
 var watch_reason := ""
+var wish_name := ""
 var _filter: LootFilter
 var _revision := -1
 var _job := ""
@@ -57,7 +59,9 @@ func filtered_out(p: Player) -> bool:
 		_revision = _filter.revision
 		_job = p.class_id
 		_locale = I18n.current()
-		watch_reason = _filter.reason(stack,_job)
+		var mark := _filter.mark(stack,_job)
+		watch_reason = mark.reason
+		wish_name = mark.wish
 		_hidden = _filter.hiding() and watch_reason.is_empty()
 		visible = not _hidden
 		if _hidden:
@@ -177,8 +181,8 @@ func caption() -> Dictionary:
 		_caption_locale = I18n.current()
 		_name = stack.prefix() + GearDB.rolled_name(stack)
 		_suffix = _caption_suffix()
-	var rank := ItemDB.rarity_rank(def.rarity) + (50 if not watch_reason.is_empty() else 0)
-	return {"name": _name, "suffix": _suffix, "reason":watch_reason,
+	var rank := ItemDB.rarity_rank(def.rarity) + (75 if not wish_name.is_empty() else (50 if not watch_reason.is_empty() else 0))
+	return {"name": _name, "suffix": _suffix, "reason":watch_reason,"tracked":not wish_name.is_empty(),
 		"tint": ItemDB.rarity_color(def.rarity), "rank": 100 if highlighted else rank,
 		"above": label_above, "focus": highlighted, "key": SkillDB.action_key("pick_up") if highlighted else ""}
 

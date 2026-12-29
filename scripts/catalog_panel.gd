@@ -3,6 +3,7 @@ extends Control
 ## 世界地图上层。查阅不改地图选择，只有“定位”会回到选关处。
 signal locate(stage: String, tier: int)
 signal refreshed
+var from_search := false
 const PAGE := 7
 const GOLD := RunePanel.GOLD
 const SEA := RunePanel.GREEN
@@ -99,7 +100,7 @@ func open(host: Game, id := "", stage := "", difficulty := -1) -> void:
 	_reset(id, stage, difficulty)
 
 func _translate() -> void:
-	_back.text = I18n.t("Back to map")
+	_back.text = I18n.t("Back to results") if from_search else I18n.t("Back to map")
 	_resume.text = I18n.t("View tracked gear")
 	_search.placeholder_text = I18n.t("Name, skill or effect")
 	_slot.clear()
@@ -217,6 +218,8 @@ func _sync() -> void:
 		_routes.text = I18n.f("Route  %d / %d", [book.source + 1, routes])
 	_star.visible = has
 	_go.visible = routes > 0
+	_go.disabled = from_search and not book.game.can_open_world_map()
+	_go.tooltip_text = I18n.t("Locate after clearing the dungeon.") if _go.disabled else ""
 	_track.visible = routes > 0
 	_star.text = I18n.t("Unfavorite") if has and book.item.id in g.stars else I18n.t("Favorite")
 	_track.text = I18n.t("Stop tracking") if book.active() else I18n.t("Track route")

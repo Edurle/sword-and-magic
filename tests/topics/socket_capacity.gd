@@ -55,7 +55,7 @@ func _test_socket_capacity_save() -> void:
 	var wrote := SaveDB.write(raw)
 	var clean := SaveDB.read()
 	_wipe_save()
-	_check(wrote and clean.get("version") == 22 and SaveDB.errors.is_empty(), "CAPACITY: the v22 disk save is clean")
+	_check(wrote and clean.get("version") == 23 and SaveDB.errors.is_empty(), "CAPACITY: the v23 disk save is clean")
 	if clean.is_empty():
 		return
 	var restored := Inventory.new()
@@ -107,7 +107,7 @@ func _test_socket_capacity_upgrade() -> void:
 		var removed := true
 		for entry: Dictionary in [inv.equipped.weapon, inv.bag.equipment[0], inv.buyback.general_store[0], inv.quick[0]]:
 			removed = removed and not entry.has("socket_capacity")
-		_check(clean.version == 22 and removed and SaveDB.errors.is_empty(), "CAPACITY: discard injected ceilings throughout v%d inventories" % version)
+		_check(clean.version == 23 and removed and SaveDB.errors.is_empty(), "CAPACITY: discard injected ceilings throughout v%d inventories" % version)
 		_check(inv.get("words", []) == (["anvil"] if version == 17 else []) and inv.equipped.weapon.get("quality", 0) == (103 if version >= 15 else 0),
 			"CAPACITY: v%d retains only supported discovery and quality fields" % version)
 		_check(inv.equipped.weapon.get("sockets", []) == (RuneWords.order("cleave") if version >= 16 else [])

@@ -140,11 +140,13 @@ func _ready() -> void:
 	items.extra_areas = skills_ui.panels() + character_ui.panels() + clear_ui.panels() + shop_ui.panels() + quest_ui.panels() + traits_ui.panels()
 	items.sell_target = shop_ui.sell_held
 	items.attributes_requested.connect(character_ui.toggle_window)
+	items.stage_requested.connect(_locate_wish)
 	battle.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
 	# 奇遇房里的事件: 人物在旁边按了 X(治疗 / 赌一把), 用成了 / 没成都在头顶报一声
 	game.event_used.connect(_on_event_used)
 	game.player.item_picked.connect(_on_item_picked)
+	game.player.wish_picked.connect(_on_wish_picked)
 	game.goals.acquired.connect(_on_goal_acquired)
 	game.player.gold_picked.connect(_on_gold_picked)
 	game.player.skill_cast.connect(_on_skill_cast)
@@ -560,7 +562,21 @@ func _float_lines(lines: Array) -> void:
 	for i in lines.size():
 		FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110.0 - LINE_GAP * float(i)), lines[i][0], lines[i][1], 20)
 
-## 追踪件即使是普通品也有反馈。稀有品原来就报名称，另起一行提示命中目标。
+func _locate_wish(stage: String, tier: int) -> void:
+	var area := WorldDB.area_of(stage)
+	if area == null or not game.can_open_world_map():
+		return
+	if items.is_open():
+		items.toggle_window()
+	if game.open_world_map(area.id):
+		world_map._locate_gear(stage,tier)
+
+func _on_wish_picked(label: String, def: ItemDef) -> void:
+	# 多件同时捡起时使用已有的浮字通道，不在屏幕中央排队播报。
+	var height := 174 if ItemDB.rarity_rank(def.rarity) >= ItemDB.RANK_RARE else 142
+	FloatingText.spawn(fx_layer,game.player.global_position + Vector2(0,-height),I18n.f("Found · %s",[label]),QuestChart.SEA,17)
+
+## 图鉴路线追踪物品拾取。与同一件上的词条追踪分行显示。
 func _on_goal_acquired(id: String) -> void:
 	var rare := ItemDB.rarity_rank(ItemDB.item(id).rarity) >= ItemDB.RANK_RARE
 	var title := I18n.t("Tracked gear acquired") if rare else I18n.f("Target acquired  ·  %s", [I18n.t(ItemDB.item(id).display_name)])

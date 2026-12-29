@@ -86,6 +86,7 @@ signal item_picked(def: ItemDef, taken: int, left: int)
 ## 捡起来了一堆怪物掉的东西(这一趟的结算要记进战利品, 见 RunLog): count = 实际拿走几个。
 ## 自己从物品栏扔出去再捡回来的不发
 signal loot_picked(def: ItemDef, count: int)
+signal wish_picked(label: String, def: ItemDef)
 ## 捡起来了一堆金币(走过去自动捡的): amount = 实际拿走多少, at = 金币堆在哪(世界坐标, 飘字用)。
 ## 钱包满了拿不动的那部分留在地上
 signal gold_picked(amount: int, at: Vector2)
@@ -781,6 +782,9 @@ func to_save() -> Dictionary:
 	var rules := organizer.to_save()
 	if not rules.is_empty():
 		data["organizer"] = rules
+	var wishes := loot_filter.wishes()
+	if not wishes.is_empty():
+		data.wishes = wishes
 	var filters := loot_filter.to_save()
 	if not filters.is_empty():
 		data["loot_filter"] = filters
@@ -812,6 +816,7 @@ func apply_save(data: Dictionary) -> void:
 	stars.apply_save(data.get("stars",{}))
 	kits.apply_save(data.get("kits",{}))
 	loot_filter.apply_save(data.get("loot_filter",{}))
+	loot_filter.replace_wishes(GearSearch.sanitize(data.get("wishes",[]),class_id,PackedStringArray()))
 	organizer.apply_save(data.get("organizer",{}))
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
@@ -1277,6 +1282,7 @@ func set_base_class(id: String) -> bool:
 	stars.set_class(class_id)
 	traits.set_class(class_id)
 	kits.keep_class(id)
+	loot_filter.replace_wishes(GearSearch.sanitize(loot_filter.wishes(),id,PackedStringArray()))
 	skills.set_base(id)   # 这一档天生具备的技能(技能表的 granted, 任务 66 起基础职业也有)一进来就有, 原来那一档给的收回去
 	set_spine(JobDB.body(class_id))   # 这一档有自己的人物的骨架时就换上
 	_sync_hurt_radius()   # 这一档的受击圆(任务 75)
@@ -3006,6 +3012,7 @@ func _store_drop(item: GroundItem) -> bool:
 	# 原样进物品栏: 装备带着自己的强化等级 / 耐久(见 Inventory.add_stack)。全部放下了 = 这一格的对象可能就是物品栏里那一格(不能再在它上面减个数),
 	# 只把地上的节点收走; 放下了一部分的才从这一堆里拿
 	# 在物品栏发出变动信号前设置收藏。自己扔到地上的装备不算新战利品。
+	var wish := item.wish_name if item.dropped else ""
 	var locked := item.dropped and organizer.protect_pickup(self,item.stack)
 	if locked:
 		item.stack.favorite = true
@@ -3023,6 +3030,8 @@ func _store_drop(item: GroundItem) -> bool:
 			item.remove()
 		if item.dropped:
 			loot_picked.emit(def, taken)
+			if not wish.is_empty():
+				wish_picked.emit(wish,def)
 	return taken > 0
 
 ## 最近的可拾取的物品变了: 脚下的高亮跟着换

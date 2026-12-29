@@ -7,6 +7,22 @@ const DEFAULT := {"hide":false,"rarities":["unique","epic","legendary"],"holes":
 	"tier":0,"perfect":true,"special":true,"skills":[],"stats":[]}
 var _rules := DEFAULT.duplicate(true)
 var revision := 0
+var _wishes: Array[Dictionary] = []
+
+## 追踪目标与普通过滤选项分开保存，共用修订号，让地面名牌和背包索引一起失效。
+func wishes() -> Array[Dictionary]:
+	return _wishes.duplicate(true)
+
+func replace_wishes(rows: Array[Dictionary]) -> void:
+	if _wishes != rows:
+		_wishes = rows.duplicate(true)
+		revision += 1
+
+func tracked(stack: ItemStack, job: String) -> String:
+	for row in _wishes:
+		if row.enabled and GearWish.matches(stack,row,job):
+			return row.name
+	return ""
 
 static func stat_choices() -> Array[String]:
 	GearDB.ensure_loaded()
@@ -107,10 +123,24 @@ func hiding() -> bool:
 static func _skill_tag(id: String) -> String:
 	return I18n.f("Skill · %s",[I18n.t(SkillDB.skill(id).display_name)])
 
-## 只给一条最具体的理由。先看玩家点名的技能、词条，再看数值与机制，稀有度放最后。
+## 名牌和格子同时需要颜色和说明。非追踪时保留原筛选逻辑，避免二次扫描目标。
+const TRACK_COLOR := Color("80f4da")
+
+func mark(stack: ItemStack, job: String) -> Dictionary:
+	if _wishes.is_empty():
+		return {"wish":"","reason":reason(stack,job)}
+	var wish := tracked(stack,job)
+	return {"wish":wish,"reason":_label(stack,job,wish)}
+
+## 追踪优先。普通关注先看玩家点名的技能、词条，再看数值与机制，稀有度放最后。
 func reason(stack: ItemStack, job: String) -> String:
+	return _label(stack,job,tracked(stack,job))
+
+func _label(stack: ItemStack, job: String, name: String) -> String:
 	if stack == null or stack.def == null or stack.def.type != ItemDef.Type.EQUIPMENT:
 		return ""
+	if not name.is_empty():
+		return I18n.f("Wanted · %s",[name])
 	var def := stack.def
 	if not _rules.skills.is_empty():
 		for skill: String in _moves(def,job):

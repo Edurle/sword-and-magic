@@ -36,6 +36,7 @@ var key_label := ""
 ## 只在游玩时的常驻药品和技能栏绘制铜框，物品栏、技能树、拖动影子保持原来的交互矩形。
 var combat_slot := false
 var wardrobe_slot := false
+var tracked := false
 var reason := "":
 	set(value):
 		if reason != value:
@@ -193,7 +194,7 @@ func _draw() -> void:
 		if not reason.is_empty():
 			var pin := Vector2(10, size.y - 10)
 			draw_circle(pin, 8, Color("191423", 0.93))
-			UiKit.draw_compass(self, pin, 6.5, WardrobeTrim.LIGHT)
+			UiKit.draw_compass(self, pin, 6.5, LootFilter.TRACK_COLOR if tracked else WardrobeTrim.LIGHT)
 		if shows_favorite():
 			draw_favorite(self, size - Vector2(10, 10))
 		if stack.plus > 0:

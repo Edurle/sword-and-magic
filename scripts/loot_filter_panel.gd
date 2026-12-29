@@ -104,6 +104,7 @@ func _ready() -> void:
 func open(game: Game) -> void:
 	_game = game
 	_draft = game.player.loot_filter.settings()
+	_preview_filter.replace_wishes(game.player.loot_filter.wishes())
 	_stats = LootFilter.stat_choices()
 	_job = ""
 	_samples.clear()

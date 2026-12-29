@@ -152,7 +152,8 @@ func _draw() -> void:
 		box.position -= global_position
 		var tint: Color = card.tint
 		var marked: bool = card.get("reason","") != ""
-		var edge := UiKit.KEY if card.focus or marked else tint
+		var ink := LootFilter.TRACK_COLOR if card.get("tracked",false) else UiKit.KEY
+		var edge := ink if card.focus or marked else tint
 		var a := box.position
 		var b := box.end
 		var rim := PackedVector2Array([a + Vector2(5, 0), Vector2(b.x - 5, a.y), Vector2(b.x, a.y + 5),
@@ -175,8 +176,8 @@ func _draw() -> void:
 		_write(font, Rect2(x,a.y,room,22 if marked else box.size.y), card.text, SIZE, tint.lightened(0.12))
 		if marked:
 			var dx := maxf(6.0, (room - _width(font,card.reason,SIZE-2) - 16.0)*0.5 + 5.0)
-			UiKit.draw_compass(self,Vector2(x+dx,a.y+30),5.5,UiKit.KEY)
-			_write(font,Rect2(x+16,a.y+20,room-16,19),card.reason,SIZE-2,UiKit.KEY)
+			UiKit.draw_compass(self,Vector2(x+dx,a.y+30),5.5,ink)
+			_write(font,Rect2(x+16,a.y+20,room-16,19),card.reason,SIZE-2,ink)
 
 func _write(font: Font, box: Rect2, text: String, size: int, color: Color) -> void:
 	var baseline := box.position.y + (box.size.y - font.get_height(size)) * 0.5 + font.get_ascent(size)
