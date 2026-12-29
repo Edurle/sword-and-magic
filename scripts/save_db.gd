@@ -5,7 +5,7 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 12, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 13, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -14,6 +14,7 @@ extends RefCounted
 ##                          "resets": 重置过几次技能,                            # 版本 3 加的: 下一次重置的花费按它算
 ##                          "locked": [锁了指令的技能的 id],                      # 版本 5 加的
 ##                          "runes"?: {技能 id: 符文 id}},                       # 版本 12 加的
+##               "kits"?: {方案位: {name,job,gear,skills,stars}},            # 版本 13，gear 只记物品和标识
 ##               "stars"?: {"lit": [节点 id], "bindings": {形态: 技能 id},   # 版本 9 独立星盘，等级决定点数
 ##                          "jewels"?: {"progress":收集进度, "dust":星尘, "sockets":镶孔, "facets"?:普通珠宝的词缀与重铸状态}},
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
@@ -55,7 +56,8 @@ extends RefCounted
 ##   9 -> 10  stars.jewels 保存收集进度、镶孔和星尘。旧档保留原星路和技能绑定，未获赠珠宝。
 ##   10 -> 11  stars.jewels.facets 保存普通珠宝的生效词缀、重铸候选和抵扣次数。旧珠宝可免费鉴定，读档不生成词缀。
 ##   11 -> 12  skills.runes 只保存已学技能的符文选择，旧存档的全部技能保持原样。
-const VERSION := 12
+##   12 -> 13  每角色的战斗方案，首次保存方案时给引用的装备分配 uid。
+const VERSION := 13
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -196,6 +198,9 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	var stars := StarBook.sanitize(player.get("stars",{}),level,out.player["class"],errors)
 	if not stars.is_empty():
 		out.player["stars"] = stars
+	var kits := BattleKits.sanitize(player.get("kits",{}),out.player["class"],errors)
+	if not kits.is_empty():
+		out.player["kits"] = kits
 	var cleared_src: Dictionary = _block(data, "cleared", "通关记录")
 	var cleared := {}
 	for id in cleared_src:
@@ -216,6 +221,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version < 13 and data.get("player") is Dictionary:
+		data.player.erase("kits")
 	if from_version < 12 and data.get("player") is Dictionary and data.player.get("skills") is Dictionary:
 		data.player.skills.erase("runes")
 	if from_version == 10 and data.get("player") is Dictionary and data.player.get("stars") is Dictionary:
@@ -501,6 +508,8 @@ static func _inventory(src: Dictionary) -> Dictionary:
 		back[str(shop_id)] = kept
 	out["buyback"] = back
 	out["expanded"] = expanded
+	if KitGear.clear_duplicates(out):
+		_fail("装备标识重复，清除歧义标识并保留装备")
 	return out
 
 ## 物品栏的一页里, 锁着的行上放着的东西(存档写的时候开着这一行、读的时候配置里初始的行数变少了这种):
@@ -522,6 +531,7 @@ static func _unlock(row: Array, page: String, open: int) -> void:
 			row[free] = stack
 		row[i] = null
 
+## 装备可带战斗方案引用的 uid（24 位小写十六进制），回购沿用同一校验。标识写坏只丢标识。
 ## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}(强化 / 磨损 / 红字不是默认值的装备再多 "plus" / "durability" / "amplify", 和 ItemStack.to_save 一个样)。
 ## 不认识的道具当成空格; 个数没写 = 1 个, 不是整数按 1 算, 超出 [1, 堆叠上限] 的夹回来;
 ## 强化等级超出 [0, 这个部位的上限] 的夹回来(不能强化的部位只能是没有), 耐久不是 0 ~ 上限之间的数(写坏了)按满的算;
@@ -539,6 +549,11 @@ static func _stack(v, where: String, book: Dictionary = {}) -> Variant:
 	if v.has("count"):
 		count = _whole(v["count"], "%s: %s 的个数" % [where, def.id], 1, def.max_stack, 1)
 	var out := {"id": def.id, "count": count}
+	if v.has("uid"):
+		if def.type == ItemDef.Type.EQUIPMENT and ItemStack.valid_uid(v["uid"]):
+			out["uid"] = v["uid"]
+		else:
+			_fail("%s 的装备标识无效，丢掉标识" % where)
 	for key in ["imprint_effect", "imprint_trigger"]:
 		if not v.has(key):
 			continue

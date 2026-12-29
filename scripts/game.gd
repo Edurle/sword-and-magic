@@ -921,6 +921,7 @@ func _load_progress() -> void:
 	new_class = ""
 	player.exp_gained.connect(_touch_save)
 	player.skills.changed.connect(_touch_save)
+	player.kits.changed.connect(_touch_save)
 	player.inventory.changed.connect(_touch_save)
 	player.inventory.gold_changed.connect(_touch_save)
 	# 特性(学了一级 / 得了 QP)也是要存的(转职 / 觉醒不用单独接: advance_to 一定调 skills.set_class, 它一定发 changed)

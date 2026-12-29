@@ -1,12 +1,14 @@
 class_name ItemStack
 extends RefCounted
 ## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(强化等级 / 耐久 / 红字 / 随机词条 / 刻印)。
+## 战斗方案只引用装备的 uid。首次存入方案才分配，换装、强化、卖出回购、读档都保留同一标识。
 ## 装备的数量永远是 1(一件一格, 实例数据才有地方放), 消耗品 / 材料可以堆到 max_stack。
 ## 新建的一格是新的: 没强化、满耐久、没有红字、没有随机词条(商店卖的、开局礼包、掉落表里写死的那种都从这里出)。强化 / 磨损 / 打红字 / 掷词条改的是这一格
 ## (规则在 Inventory / DropDB), 它离开物品栏(扔在地上、卖进回购列表)再回来数据还在; 存档里不是默认值的才写出来(见 to_save / from_save)
 
 var def: ItemDef
 var count := 1
+var uid := ""
 ## 强化等级(只有装备有意义; 见 GearDB)
 var plus := 0
 ## 还剩多少耐久(小数, 显示的时候向上取整)。不会磨损的装备(ItemDef.durability 是 0)是 0
@@ -30,9 +32,24 @@ func _init(p_def: ItemDef, p_count := 1) -> void:
 	count = p_count
 	durability = float(def.durability) if def != null else 0.0
 
+## 独立的随机字节，不推进战斗和掉落使用的随机序列。
+func ensure_uid() -> String:
+	if uid.is_empty() and def != null and def.type == ItemDef.Type.EQUIPMENT:
+		uid = Crypto.new().generate_random_bytes(12).hex_encode()
+	return uid
+
+static func valid_uid(value: Variant) -> bool:
+	if not value is String or value.length() != 24:
+		return false
+	for digit: String in value:
+		if not "0123456789abcdef".contains(digit):
+			return false
+	return true
+
 ## 从这一格里分出 n 个单独的一格, 带上这一件的数据; 调用的人负责把原格子的数量减掉
 func split(n: int) -> ItemStack:
 	var s := ItemStack.new(def, n)
+	s.uid = uid
 	s.plus = plus
 	s.durability = durability
 	s.amplify = amplify
@@ -95,6 +112,8 @@ func locked_affixes() -> int:
 ## 带随机词条的多一项 "affixes": [{"id", "value"}], 锁着的那一条再多 "locked": true
 func to_save() -> Dictionary:
 	var out := {"id": def.id, "count": count}
+	if not uid.is_empty():
+		out["uid"] = uid
 	if not imprint_effect.is_empty():
 		out["imprint_effect"] = imprint_effect
 	if not imprint_trigger.is_empty():
@@ -118,6 +137,8 @@ func to_save() -> Dictionary:
 ## 从存档的一格拼回来(SaveDB 已经校验过): 不是默认值的才写出来, 没写的就是默认
 static func from_save(data: Dictionary) -> ItemStack:
 	var s := ItemStack.new(ItemDB.item(str(data.get("id", ""))), int(data.get("count", 1)))
+	if s.def != null and s.def.type == ItemDef.Type.EQUIPMENT and valid_uid(data.get("uid")):
+		s.uid = data["uid"]
 	s.plus = int(data.get("plus", 0))
 	if s.wears() and data.has("durability"):
 		s.durability = clampf(float(data["durability"]), 0.0, float(s.def.durability))

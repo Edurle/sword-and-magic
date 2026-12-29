@@ -91,6 +91,8 @@ var _reset: Button
 ## 在原技能窗口进入星盘，和技能洗点的确认层共用屏幕，改点不消耗 SP / TP / QP。
 var game: Game
 var _sky: Button
+var _kit_button: Button
+var _kits: KitPanel
 var _rune_button: Button
 var _runes: RunePanel
 var _atlas: ConstellationUI
@@ -124,6 +126,8 @@ func _ready() -> void:
 		_confirm_layer.add_child(_atlas)
 		_runes = RunePanel.new()
 		_confirm_layer.add_child(_runes)
+		_kits = KitPanel.new()
+		_confirm_layer.add_child(_kits)
 	if player != null:
 		_bind()
 
@@ -461,6 +465,8 @@ func _refresh() -> void:
 		_rune_button.visible = _sky.visible
 		_rune_button.text = I18n.t("Runes")
 		_runes.sync()
+		_kit_button.text = I18n.t("Loadouts")
+		_kits.sync()
 		_sky.text = I18n.f("Stars  %d",[player.stars.left(player.level)])
 	if not Game.dev_mode:
 		_hotbar.queue_redraw()
@@ -891,6 +897,14 @@ func _build_hotbar() -> void:
 
 ## 技能树窗口: 屏幕左侧中部, 左上角说明面板的下面、底部那一排的上面(右对齐到底边, 往上长)。
 ## 位置能拖(标题那一行是把子), 记在设置文件里, 见 UiWindow
+func _open_kits() -> void:
+	if not BattleKits.allowed(game):
+		_flash_status(I18n.t("Manage loadouts in town or practice."))
+		return
+	hide_tooltip()
+	_drag = null
+	_kits.open(game)
+
 func _open_runes() -> void:
 	if game == null or game.place is Dungeon:
 		_flash_status(I18n.t("Adjust runes in town or practice."))
@@ -935,6 +949,13 @@ func _build_window() -> void:
 	spring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(spring)
 	if not Game.dev_mode:
+		head.add_theme_constant_override("separation",5)
+		_kit_button = UiKit.button("")
+		WardrobeTrim.button(_kit_button)
+		_kit_button.add_theme_font_size_override("font_size",13)
+		_kit_button.add_theme_color_override("font_color",UiKit.KEY)
+		_kit_button.pressed.connect(_open_kits)
+		head.add_child(_kit_button)
 		_rune_button = UiKit.button("")
 		WardrobeTrim.button(_rune_button)
 		_rune_button.add_theme_font_size_override("font_size",13)

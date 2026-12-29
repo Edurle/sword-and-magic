@@ -189,6 +189,7 @@ var quests: QuestLog = null
 var traits: TraitBook = null
 ## 星盘独立于装备和特性，形态只改本次施放的实例。
 var stars: StarBook
+var kits := BattleKits.new()
 ## 人物的名字(选人界面上起的; 新人物不写名字时是职业表 name.default)。存盘
 var player_name := ""
 ## 现在是哪一档职业(JobDB 的 id; "" = 还没定, _ready 里换成职业表的第一个基础职业)。存盘
@@ -730,6 +731,9 @@ func to_save() -> Dictionary:
 	var data := {"level": level, "exp": exp, "name": player_name, "class": class_id, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save(),
 		"traits": traits.to_save()}
 	if not stars.loan:
+		var sets := kits.to_save()
+		if not sets.is_empty():
+			data["kits"] = sets
 		var allocation := stars.to_save()
 		if not allocation.is_empty():
 			data["stars"] = allocation
@@ -752,6 +756,7 @@ func apply_save(data: Dictionary) -> void:
 	_sync_gauge()
 	level = int(data.get("level", 1))
 	stars.apply_save(data.get("stars",{}))
+	kits.apply_save(data.get("kits",{}))
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
 	debuffs.clear()
@@ -1195,6 +1200,7 @@ func set_base_class(id: String) -> bool:
 	class_id = id
 	stars.set_class(class_id)
 	traits.set_class(class_id)
+	kits.keep_class(id)
 	skills.set_base(id)   # 这一档天生具备的技能(技能表的 granted, 任务 66 起基础职业也有)一进来就有, 原来那一档给的收回去
 	set_spine(JobDB.body(class_id))   # 这一档有自己的人物的骨架时就换上
 	_sync_hurt_radius()   # 这一档的受击圆(任务 75)
