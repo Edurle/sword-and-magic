@@ -224,7 +224,7 @@ func _test_gem_save() -> void:
 	raw.player["class"] = "sorceress"
 	raw.player["stars"] = {"lit":["pulse"],"bindings":{},"jewels":{"progress":{"chime":4},"dust":6,"sockets":{"pulse":"chime"}}}
 	var clean := SaveDB.sanitize(raw.duplicate(true))
-	_check(clean.version == 10 and clean.player.get("stars") == {"lit":["pulse"],"bindings":{}},"GEM: v9 migration retains stars without fabricated jewels")
+	_check(clean.version == 11 and clean.player.get("stars") == {"lit":["pulse"],"bindings":{}},"GEM: v9 migration retains stars without fabricated jewels")
 	raw.version = 10
 	clean = SaveDB.sanitize(raw)
 	_check(clean.player.get("stars") == raw.player.stars,"GEM: v10 round trip retains socket ownership and dust")

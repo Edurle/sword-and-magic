@@ -798,7 +798,7 @@ func _on_dungeon_cleared() -> void:
 				and d.room.def == d.def and run.def == d.def and not d.room.arena.training:
 			var gem := jewel_for(d.def)
 			if not gem.is_empty():
-				run.jewel = player.stars.jewels.earn(gem, JewelDB.amount(index))
+				run.jewel = player.stars.jewels.earn(gem, JewelDB.amount(index),true)
 		records.settle(run)
 		dungeon_results.emit(run)
 

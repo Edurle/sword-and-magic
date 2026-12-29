@@ -356,6 +356,9 @@ func _spawn(fresh: bool = false) -> Node2D:
 	(main.get_node("Game/Camera") as CameraRig).kill_cam = false
 	await get_tree().process_frame
 	await _settle(main)
+	# 首领掉落词缀独立于战斗随机流。固定截图角色的珠宝随机种子。
+	if _game(main).player != null:
+		_game(main).player.stars.jewels.rng.seed = 197
 	if not fresh:
 		_attain_all(main)
 	return main

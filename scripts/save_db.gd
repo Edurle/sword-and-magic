@@ -5,7 +5,7 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 7, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 11, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -13,7 +13,8 @@ extends RefCounted
 ##                          "hotbar": [技能栏每一格的技能 id, "" = 空着],
 ##                          "resets": 重置过几次技能,                            # 版本 3 加的: 下一次重置的花费按它算
 ##                          "locked": [锁了指令的技能的 id]},                     # 版本 5 加的
-##               "stars"?: {"lit": [节点 id], "bindings": {形态: 技能 id}},   # 版本 9 独立星盘，等级决定点数
+##               "stars"?: {"lit": [节点 id], "bindings": {形态: 技能 id},   # 版本 9 独立星盘，等级决定点数
+##                          "jewels"?: {"progress":收集进度, "dust":星尘, "sockets":镶孔, "facets"?:普通珠宝的词缀与重铸状态}},
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
 ##               "inventory": {"gold": 150,
 ##                             "imprints": [收录过的首领装备 id],  # 背包、穿戴和回购物品均可写 imprint_effect / imprint_trigger 来源 id
@@ -51,7 +52,8 @@ extends RefCounted
 ##   7 -> 8  增加可选个人纪录。旧档没有实测时间、评价和连击，不从通关档位推造。
 ##   8 -> 9  增加可选星盘，旧角色保留原有养成和战绩，全部星点待分配。
 ##   9 -> 10  stars.jewels 保存收集进度、镶孔和星尘。旧档保留原星路和技能绑定，未获赠珠宝。
-const VERSION := 10
+##   10 -> 11  stars.jewels.facets 保存普通珠宝的生效词缀、重铸候选和抵扣次数。旧珠宝可免费鉴定，读档不生成词缀。
+const VERSION := 11
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -209,6 +211,9 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version == 10 and data.get("player") is Dictionary and data.player.get("stars") is Dictionary:
+		if data.player.stars.get("jewels") is Dictionary:
+			data.player.stars.jewels.erase("facets")
 	if from_version == 9 and data.get("player") is Dictionary and data.player.get("stars") is Dictionary:
 		data.player.stars.erase("jewels")
 	if from_version < 9 and data.get("player") is Dictionary:

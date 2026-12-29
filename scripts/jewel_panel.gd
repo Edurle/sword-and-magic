@@ -13,10 +13,13 @@ var root := ""
 var id := ""
 var book: StarBook
 var _case: JewelCase
+var _player: Player
 var _level := 0
 var _action: Button
 var _polish: Button
 var _switch: Button
+var _forge: Button
+var workshop := GemWorkshop.new()
 var _legend := ""
 var _ordinary := ""
 var _stars := 0
@@ -37,6 +40,16 @@ func _init() -> void:
 	_action = _button(Rect2(23,491,246,44),_set_jewel)
 	QuestTrim.primary(_action)
 	_polish = _button(Rect2(278,491,162,44),_buy)
+	_forge = _button(Rect2(305,227,134,37),_open_workshop)
+	workshop.size = Vector2(463,557)
+	workshop.closed.connect(sync)
+	workshop.edited.connect(edited.emit)
+	add_child(workshop)
+
+func _open_workshop() -> void:
+	_ask = false
+	workshop.open(_player,id)
+	sync()
 
 func _button(rect: Rect2, callback: Callable) -> Button:
 	var b := UiKit.button("")
@@ -49,6 +62,8 @@ func _button(rect: Rect2, callback: Callable) -> Button:
 	return b
 
 func open(p: Player, star: String) -> void:
+	workshop.hide()
+	_player = p
 	book = p.stars
 	_case = book.jewels
 	_level = p.level
@@ -102,7 +117,7 @@ func _leave() -> void:
 	queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
-	if not event is InputEventMouse:
+	if workshop.visible or not event is InputEventMouse:
 		return
 	if LegendDB.has(id):
 		var options := _case.class_group()
@@ -127,7 +142,7 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			_choose(_hover)
 		return
-	if _point_at != "" and Rect2(30,358,405,78).has_point(event.position):
+	if _point_at != "" and Rect2(30,327,405,66).has_point(event.position):
 		mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			accept_event()
@@ -169,6 +184,22 @@ func _buy() -> void:
 
 func sync() -> void:
 	var rare := LegendDB.has(id)
+	_action.visible = not workshop.visible
+	_polish.visible = not workshop.visible
+	_forge.visible = not workshop.visible and not rare and _case.count(id) > 0
+	if workshop.visible:
+		_switch.hide()
+		workshop.sync()
+		queue_redraw()
+		return
+	if _forge.visible:
+		var pending := not _case.candidate(id).is_empty()
+		var free := _case.credits(id)
+		_forge.text = I18n.t("Compare roll" if pending else "Identify free" if _case.lines(id).is_empty() else "Reforge affixes")
+		if free and not pending and not book.loan:
+			_forge.text = I18n.f("Reforge  ·  %s free",[I18n.num(free)])
+		_forge.add_theme_color_override("font_color",GOLD if pending else SEA)
+		_forge.add_theme_font_size_override("font_size",13 if _forge.text.length() > 14 else 15)
 	_switch.visible = not LegendDB.catalog.is_empty()
 	_switch.text = I18n.t("Jewel case" if rare else "Legends")
 	var level := _case.rank(id)
@@ -311,7 +342,7 @@ func _right(y: int, value: String, tone := SEA) -> void:
 	BattleTrim.text(self,Rect2(242,y,196,26),value,15,tone,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _draw() -> void:
-	if _case == null:
+	if _case == null or workshop.visible:
 		return
 	var rare := LegendDB.has(id)
 	BattleTrim.text(self,Rect2(24,15,104,26),I18n.t("Legends" if rare else "Jewel case"),22,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
@@ -336,6 +367,8 @@ func _draw() -> void:
 		paint(self,key,center-Vector2(0,3),17,level == 0)
 		for k in 3:
 			draw_circle(center+Vector2((k-1)*8,18),2.15,GOLD if k < level else Color("574b61"))
+		if not _case.candidate(key).is_empty():
+			draw_circle(center+Vector2(-18,-16),4,GOLD)
 		if _case.sockets.find_key(key) != null:
 			draw_circle(center+Vector2(18,-16),4,SEA)
 		index += 1
@@ -348,20 +381,21 @@ func _draw() -> void:
 	draw_rect(bar,SKY)
 	bar.size.x *= float(_case.count(id))/JewelDB.settings.tiers[mini(grade,2)]
 	draw_rect(bar,tone)
-	_line(224,I18n.t("Boss drops")+"    "+"   ·   ".join(_source.slice(0,2)),14,GOLD)
-	_line(245,"   ·   ".join(_source.slice(2)),14,DIM)
-	var path := BattleTrim.bevel(Rect2(21,281,420,163),10)
+	var width := 273 if _forge.visible else 410
+	BattleTrim.text(self,Rect2(25,222,width,24),I18n.t("Boss drops")+"    "+"   ·   ".join(_source.slice(0,2)),14,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+	BattleTrim.text(self,Rect2(25,244,width,24),"   ·   ".join(_source.slice(2)),14,DIM,HORIZONTAL_ALIGNMENT_LEFT)
+	var path := BattleTrim.bevel(Rect2(21,274,420,168),10)
 	draw_colored_polygon(path,SKY)
 	BattleTrim.line(self,path,Color("60506a"))
 	var held: String = _case.sockets.get(root,"")
 	var head := I18n.f("Path  ·  %s",[_star(root)])
 	if held != "":
 		head += "  /  "+JewelDB.title(held)
-	BattleTrim.text(self,Rect2(36,289,228,27),head,16,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
-	BattleTrim.text(self,Rect2(266,289,160,27),_amount,16,SEA,HORIZONTAL_ALIGNMENT_RIGHT)
+	BattleTrim.text(self,Rect2(36,277,228,27),head,16,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+	BattleTrim.text(self,Rect2(266,277,160,27),_amount,16,SEA,HORIZONTAL_ALIGNMENT_RIGHT)
 	var mode := _effect if j.has("from") else I18n.t("Per lit star on this path")
-	BattleTrim.text(self,Rect2(36,319,388,26),mode+"    "+_stat(j,int(j.gain[n])),15,PALE,HORIZONTAL_ALIGNMENT_LEFT)
-	draw_line(Vector2(36,354),Vector2(425,354),Color("473b55"))
+	BattleTrim.text(self,Rect2(36,303,388,26),mode+"    "+_stat(j,int(j.gain[n])),15,PALE,HORIZONTAL_ALIGNMENT_LEFT)
+	draw_line(Vector2(36,332),Vector2(425,332),Color("473b55"))
 	var title := I18n.t("Only original path stats count. Keep the originals.")
 	var desc := I18n.t("Equipment and jewel bonuses are excluded.")
 	var color := DIM
@@ -374,6 +408,12 @@ func _draw() -> void:
 		if not fits:
 			title += "    →"
 		desc = _effect
-	BattleTrim.text(self,Rect2(36,364,388,29),title,15,color,HORIZONTAL_ALIGNMENT_LEFT)
-	BattleTrim.text(self,Rect2(36,396,388,30),desc,16,PALE,HORIZONTAL_ALIGNMENT_LEFT)
+	BattleTrim.text(self,Rect2(36,335,388,29),title,15,color,HORIZONTAL_ALIGNMENT_LEFT)
+	BattleTrim.text(self,Rect2(36,362,388,30),desc,16,PALE,HORIZONTAL_ALIGNMENT_LEFT)
+	draw_line(Vector2(36,396),Vector2(425,396),Color("473b55"))
+	var lines := _case.lines(id)
+	var text := I18n.t("Identify this jewel to reveal its affixes." if grade else "Boss drops come with two random affixes.")
+	if not lines.is_empty():
+		text = GemTraits.describe(lines[0])+"    /    "+GemTraits.describe(lines[1])
+	BattleTrim.text(self,Rect2(36,401,388,31),text,15,SEA if not lines.is_empty() else DIM,HORIZONTAL_ALIGNMENT_LEFT)
 	_line(451,_hint,14,RED if _ask or _action.disabled else DIM)

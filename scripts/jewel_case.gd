@@ -1,9 +1,13 @@
 class_name JewelCase
 extends RefCounted
 ## 珠宝匣每个角色一份。progress 永久保留，sockets 以星路起点为键。星尘可打磨普通珠宝、锻造传奇。传奇永久收集记为 1，和普通珠宝共用镶孔，至多一颗。
-## 训练借用满阶全图鉴，仅允许试戴。离开训练按进场存档还原，借用期间不发奖励。
+## 普通珠宝按 id 存一组 facets（active 生效、pending 待选、credits 本珠宝的重铸抵扣次数）。
+## 两行依次是基础属性、绑定技能词缀。各行只存 key、tier，数值与费用按 GemTraits 读取。随机源独立于战斗与掉落。
+## 训练借用满阶全图鉴，可免费试戴和重铸。离开训练按进场存档还原，借用期间不发奖励。
 signal changed
 const DUST_CAP := 9999999
+var rng := RandomNumberGenerator.new()
+var facets := {}
 var progress := {}
 var sockets := {}
 var dust := 0
@@ -44,7 +48,8 @@ func rank(id: String) -> int:
 			level += 1
 	return level
 
-func earn(id: String, amount: int) -> Dictionary:
+## 只有实际首领首个通关收据会带词缀。单次通关给几点进度由难度决定，抵扣每次最多发一次。
+func earn(id: String, amount: int, boss := false) -> Dictionary:
 	if loan or amount <= 0 or not JewelDB.catalog.has(id):
 		return {}
 	var before := rank(id)
@@ -52,8 +57,75 @@ func earn(id: String, amount: int) -> Dictionary:
 	var overflow := mini(DUST_CAP-dust,amount-add)
 	progress[id] = count(id)+add
 	dust += overflow
+	var receipt := {"id":id,"amount":amount,"rank":rank(id),"before":before,"dust":overflow,"count":count(id)}
+	if boss:
+		if not facets.has(id):
+			var pair := GemTraits.roll(rng,[],-1)
+			if GemTraits.valid(pair):
+				facets[id] = {"active":pair}
+				receipt.lines = pair.duplicate(true)
+		else:
+			var points := credits(id)
+			receipt.credit = 1 if points < DUST_CAP else 0
+			facets[id].credits = points + receipt.credit
 	changed.emit()
-	return {"id":id,"amount":amount,"rank":rank(id),"before":before,"dust":overflow,"count":count(id)}
+	return receipt
+
+## 只交出副本。打开重铸页、预览技能、退出游戏都不重抽。
+func lines(id: String) -> Array:
+	return facets.get(id,{}).get("active",[]).duplicate(true)
+
+func candidate(id: String) -> Array:
+	return facets.get(id,{}).get("pending",[]).duplicate(true)
+
+func credits(id: String) -> int:
+	return int(facets.get(id,{}).get("credits",0))
+
+## 抵扣只对本颗普通珠宝有效，自动免去基础费用。locked 为 -1 全洗，0 保留前缀，1 保留后缀。
+func price(id: String, locked := -1) -> int:
+	if loan or not facets.has(id):
+		return 0
+	var base := 0 if credits(id) > 0 else GemTraits.cost()
+	return base + (GemTraits.lock_cost() if locked >= 0 else 0)
+
+func can_roll(id: String, locked := -1) -> bool:
+	if not JewelDB.catalog.has(id) or count(id) <= 0 or locked not in [-1,0,1]:
+		return false
+	if GemTraits.cost() <= 0 or GemTraits.lock_cost() <= 0:
+		return false
+	if not facets.has(id):
+		return locked == -1
+	return not facets[id].has("pending") and dust >= price(id,locked)
+
+## 先拿到合法的新结果，再做单次扣款。旧档未鉴定的普通珠宝直接获得第一组，之后仅暂存候选。
+func roll(id: String, locked := -1) -> bool:
+	if not can_roll(id,locked):
+		return false
+	var pair := GemTraits.roll(rng,lines(id),locked)
+	if not GemTraits.valid(pair):
+		return false
+	if not facets.has(id):
+		facets[id] = {"active":pair}
+	else:
+		dust -= price(id,locked)
+		if not loan and credits(id) > 0:
+			var left := credits(id)-1
+			if left > 0:
+				facets[id].credits = left
+			else:
+				facets[id].erase("credits")
+		facets[id].pending = pair
+	changed.emit()
+	return true
+
+func resolve(id: String, accept: bool) -> bool:
+	if not JewelDB.catalog.has(id) or count(id) <= 0 or not facets.get(id,{}).has("pending"):
+		return false
+	if accept:
+		facets[id].active = facets[id].pending
+	facets[id].erase("pending")
+	changed.emit()
+	return true
 
 func polish(id: String) -> bool:
 	if loan or not JewelDB.catalog.has(id) or rank(id) <= 0 or rank(id) >= JewelDB.settings.tiers.size() or dust < JewelDB.settings.price:
@@ -150,11 +222,15 @@ func edits(target: String, lit: Dictionary) -> Dictionary:
 	return result
 
 func to_save() -> Dictionary:
-	if progress.is_empty() and dust == 0:
+	if progress.is_empty() and dust == 0 and facets.is_empty():
 		return {}
-	return {"progress":progress.duplicate(),"sockets":sockets.duplicate(),"dust":dust}
+	var data := {"progress":progress.duplicate(),"sockets":sockets.duplicate(),"dust":dust}
+	if not facets.is_empty():
+		data.facets = facets.duplicate(true)
+	return data
 
 func apply_save(data: Dictionary) -> void:
+	facets = data.get("facets",{}).duplicate(true)
 	progress = data.get("progress",{}).duplicate()
 	sockets = data.get("sockets",{}).duplicate()
 	dust = int(data.get("dust",0))
@@ -163,7 +239,10 @@ func apply_save(data: Dictionary) -> void:
 func sanitize(raw: Variant, lit: Dictionary, errors: PackedStringArray) -> void:
 	if raw is Dictionary and raw.is_empty():
 		return
-	if not ConstellationDB._keys(raw,["progress","sockets","dust"]) or not raw.progress is Dictionary or not raw.sockets is Dictionary:
+	var fields := ["progress","sockets","dust"]
+	if raw is Dictionary and raw.has("facets"):
+		fields.append("facets")
+	if not ConstellationDB._keys(raw,fields) or not raw.progress is Dictionary or not raw.sockets is Dictionary:
 		errors.append("珠宝匣格式错误")
 		return
 	var limit := int(JewelDB.settings.tiers.back()) if not JewelDB.settings.is_empty() else 0
@@ -175,6 +254,7 @@ func sanitize(raw: Variant, lit: Dictionary, errors: PackedStringArray) -> void:
 			progress[id] = int(points)
 		else:
 			errors.append("珠宝进度无效")
+	_sanitize_facets(raw.get("facets",{}),errors)
 	# 先收齐普通珠宝，再验证传奇，避免读取顺序影响结果。
 	for id: String in LegendDB.catalog.keys()+RelicDB.catalog.keys():
 		if progress.has(id) and not _ingredients(id):
@@ -190,3 +270,42 @@ func sanitize(raw: Variant, lit: Dictionary, errors: PackedStringArray) -> void:
 			sockets[root] = id
 		else:
 			errors.append("珠宝镶孔无效")
+
+## 抽取前没有当前词缀就没有合法候选。候选或抵扣损坏时单独丢弃，不能影响已生效词缀与收集进度。
+static func _pair(raw: Variant) -> Array:
+	if not GemTraits.valid(raw):
+		return []
+	var pair := []
+	for line: Dictionary in raw:
+		pair.append({"key":line.key,"tier":int(line.tier)})
+	return pair
+
+func _sanitize_facets(raw: Variant, errors: PackedStringArray) -> void:
+	if not raw is Dictionary:
+		errors.append("珠宝词缀格式错误")
+		return
+	for id: Variant in raw:
+		var entry: Variant = raw[id]
+		if not id is String or not JewelDB.catalog.has(id) or not progress.has(id) or not entry is Dictionary:
+			errors.append("珠宝词缀归属无效")
+			continue
+		var active := _pair(entry.get("active"))
+		if active.is_empty():
+			errors.append("珠宝词缀无效")
+			continue
+		var clean := {"active":active}
+		for key: Variant in entry:
+			if key not in ["active","pending","credits"]:
+				errors.append("珠宝词缀未知字段")
+		if entry.has("pending"):
+			var pending := _pair(entry.pending)
+			if pending.is_empty() or pending == active:
+				errors.append("珠宝重铸候选无效")
+			else:
+				clean.pending = pending
+		if entry.has("credits"):
+			if not ItemDB.whole_number(entry.credits,0) or entry.credits > DUST_CAP:
+				errors.append("珠宝重铸抵扣无效")
+			elif entry.credits > 0:
+				clean.credits = int(entry.credits)
+		facets[id] = clean

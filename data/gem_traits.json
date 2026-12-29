@@ -1,0 +1,24 @@
+{
+	"cost": 2,
+	"lock_cost": 2,
+	"stats": {
+		"hp": [20, 35, 50],
+		"str": [3, 5, 7],
+		"int": [3, 5, 7],
+		"attack_speed": [2, 3, 4],
+		"cast_speed": [2, 3, 4],
+		"move_speed": [2, 3, 4],
+		"cd_recovery": [2, 3, 4],
+		"ailment_resist": [3, 5, 7],
+		"all_res": [1, 2, 3]
+	},
+	"skills": {
+		"flat": [1, 2, 3],
+		"power": [2, 3, 4],
+		"stun": [20, 35, 50],
+		"afflict": [4, 7, 10],
+		"echo": [1, 2, 3],
+		"focus": [5, 8, 11],
+		"bind": [100, 200, 300]
+	}
+}

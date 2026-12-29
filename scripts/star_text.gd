@@ -59,6 +59,10 @@ static func _percent(value: int, n: int) -> String:
 	return "%d%% × %d" % [value,n] if n > 1 else "%d%%" % value
 
 static func preview(p: Player, def: SkillDef, form: String, values: Dictionary, projected: StarBook = null) -> String:
+	return "    →    ".join(estimate(p,def,form,values,projected))
+
+## 对照两种词缀时只取改型后的倍率和段数。预览使用独立动作，既不消耗资源也不绑定技能。
+static func estimate(p: Player, def: SkillDef, form: String, values: Dictionary, projected: StarBook = null) -> PackedStringArray:
 	var motion := SkillDB.attack(def,maxi(1,p.skills.rank(def.id)),p.skill_damage_scale(def.id),p._speed_of(def),p.sigil_mix(),p.is_bloodthirsty())
 	p.arts.apply(motion,p.is_bloodthirsty())
 	BuildMotion.apply(motion,p.arts.variant(def.id),{})
@@ -70,7 +74,7 @@ static func preview(p: Player, def: SkillDef, form: String, values: Dictionary, 
 		"archer": BowRelics.preview(p,def,motion,form,chart)
 		"steamwright": SteamRelics.preview(p,def,motion,chart)
 		"sorceress": SigilRelics.cast(p,def,motion,SigilRelics.draw_count(p,def),false,chart)
-	return before+"    →    "+hits(motion)
+	return PackedStringArray([before,hits(motion)])
 
 ## 形态页、技能提示和传奇页均使用相同的实际倍率和速度修正。
 static func legend(p: Player, def: SkillDef, chart: StarBook) -> String:

@@ -1,6 +1,7 @@
 class_name StarBook
 extends RefCounted
 ## 每个角色独立的星盘。点亮走最省星点的路径；退星时重新搜索通往中心的路线，只收回失联部分。
+## 普通珠宝仅计入当前词缀，前缀加到角色总属性，后缀在珠宝共鸣之后叠加到改型。
 ## 星点由等级推导。训练借点不存盘。形态与技能一对一，可先预设尚未学会的技能。
 signal changed
 var lit := {}
@@ -145,6 +146,7 @@ func rule(id: String) -> Dictionary:
 
 func stats() -> Dictionary:
 	var total := jewels.bonus(lit)
+	GemTraits.add_stats(total,jewels,lit)
 	for id: String in lit:
 		_sum(total,ConstellationDB.stars[id].get("stats",{}))
 	return total
@@ -169,6 +171,7 @@ func mods(bonuses: Dictionary) -> Dictionary:
 		var edit := jewels.edits(form,lit)
 		if not edit.is_empty():
 			out[form] = edit
+	GemTraits.add_mods(out,jewels,lit)
 	return out
 
 func to_save() -> Dictionary:

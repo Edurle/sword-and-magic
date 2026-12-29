@@ -132,7 +132,9 @@ func _input(event: InputEvent) -> void:
 	if not visible or event is InputEventMouse:
 		return
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_skills"):
-		if _gems.visible:
+		if _gems.visible and _gems.workshop.visible:
+			_gems.workshop.leave()
+		elif _gems.visible:
 			_toggle_case()
 		elif _confirm:
 			_confirm = false

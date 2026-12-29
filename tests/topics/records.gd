@@ -105,7 +105,7 @@ func _test_records_save() -> void:
 	var id := "forest_trail"
 	var normal := WorldDB.difficulty(0).id
 	var higher := WorldDB.difficulty(1).id
-	_check(SaveDB.VERSION == 10 and SaveDB.errors.is_empty() and clean.get("records",{}) == raw.records, "RECORD: two difficulties round-trip in v9")
+	_check(SaveDB.VERSION == 11 and SaveDB.errors.is_empty() and clean.get("records",{}) == raw.records, "RECORD: two difficulties round-trip in v9")
 	_check(typeof(clean.records[id][normal].time) == TYPE_INT and typeof(clean.records[id][normal].medals.flawless) == TYPE_INT,"RECORD: JSON numbers restored to integers")
 	var legacy := raw.duplicate(true)
 	legacy.version = 7

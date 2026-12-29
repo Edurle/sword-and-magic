@@ -344,6 +344,11 @@ func _refresh_jewel() -> void:
 	if earned.dust > 0:
 		parts.append(I18n.f("Overflow · Stardust +%d", [earned.dust]))
 	_jewel_line.text = "     ".join(parts)
+	if earned.has("lines") and GemTraits.valid(earned.lines):
+		var lines: Array = earned.lines
+		_jewel_line.text += "\n"+I18n.f("Identified  ·  %s    /    %s",[GemTraits.describe(lines[0]),GemTraits.describe(lines[1])])
+	elif earned.get("credit",0) > 0:
+		_jewel_line.text += "\n"+I18n.f("Free reforge for %s  +1",[JewelDB.title(id)])
 	_jewel_line.add_theme_color_override("font_color", JewelDB.tone(id).lightened(0.32))
 
 func _room_changed(_cell: Vector2i, _room: Room) -> void:
