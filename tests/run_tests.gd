@@ -53,6 +53,8 @@ const SUITE: Array = [
 	["Constellations", "_test_stars_table", "_test_stars_routes", "_test_stars_choices", "_test_stars_conversion", "_test_stars_repair", "_test_stars_equipment", "_test_stars_slot", "_test_stars_training", "_test_stars_panel", "_test_stars_places"],
 	["Stellar impact", "_test_impact_wound", "_test_impact_segments", "_test_impact_safety", "_test_impact_relay", "_test_impact_sources"],
 	["Special stars", "_test_special_table", "_test_special_blood", "_test_special_resource", "_test_special_ward", "_test_special_items", "_test_special_drift", "_test_special_live", "_test_special_sandbox", "_test_special_panel"],
+	["Gem bonds", "_test_bond_table", "_test_bond_distance", "_test_bond_affixes", "_test_bond_recipe", "_test_bond_cast", "_test_bond_panel", "_test_bond_blocked"],
+	["Gem impact", "_test_bond_pull", "_test_bond_burst", "_test_bond_limits", "_test_bond_landing", "_test_bond_relay"],
 	["Gem traits", "_test_gem_traits_table", "_test_gem_traits_roll", "_test_gem_traits_stats", "_test_gem_traits_forms", "_test_gem_traits_direct", "_test_gem_traits_volley"],
 	["Gem forge", "_test_gem_appraise", "_test_gem_recast", "_test_gem_lock", "_test_gem_snapshots", "_test_gem_facet_save", "_test_gem_facet_repair"],
 	["Jewel workshop", "_test_workshop_boss", "_test_workshop_reload", "_test_workshop_practice", "_test_workshop_panel", "_test_workshop_compare"],

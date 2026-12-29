@@ -13,6 +13,8 @@ const RARITY := [Color("9bd0ef"),Color("c4a1ff"),Color("ffd480")]
 var _book: StarBook
 var _player: Player
 var _comparison := ""
+var _bond_change := ""
+var _weaker := false
 var _case: JewelCase
 var _id := ""
 var _lock := -1
@@ -91,6 +93,8 @@ func _resolve(accept: bool) -> void:
 func sync() -> void:
 	var blank := _case.lines(_id).is_empty()
 	var waiting := not _case.candidate(_id).is_empty()
+	_bond_change = ""
+	_weaker = false
 	_comparison = _compare() if waiting else ""
 	_back.text = "‹  "+I18n.t("Jewel case")
 	for i in 2:
@@ -153,13 +157,17 @@ func _row(y: int, index: int, line: Dictionary, previous: Dictionary = {}) -> vo
 ## 穿戴中才对照。用一份临时星盘替换候选，重新计算前缀引起的属性转化。
 ## 展示第一个有变化的绑定技能，若只改控制或面板属性则继续显示词缀适用范围。
 func _compare() -> String:
-	if _case.sockets.find_key(_id) == null or _book.bindings.is_empty():
+	if _case.sockets.find_key(_id) == null:
 		return ""
-	var projected := StarBook.new()
-	projected.apply_save(_book.to_save())
-	projected.jewels.use_class(_player.class_id)
-	projected.loan = _book.loan
+	var projected := _book.preview_copy()
 	if not projected.jewels.resolve(_id,true):
+		return ""
+	var live_bond := _book.bond()
+	var new_bond := projected.bond()
+	if live_bond.get("tier") != new_bond.get("tier"):
+		_weaker = new_bond.get("tier",0) < live_bond.get("tier",0)
+		_bond_change = I18n.f("Bond changes  ·  %s  →  %s",[BondText.label(live_bond),BondText.label(new_bond)])
+	if _book.bindings.is_empty():
 		return ""
 	var total := _player.stat_bonuses.duplicate()
 	var original := _book.stats()
@@ -223,7 +231,7 @@ func _draw() -> void:
 		_label(25,397,413,_comparison if _comparison != "" else _targets(offered),15,LIGHT)
 		_label(25,429,413,I18n.t("Choose the entire pair. Keeping the old roll gives no refund."),14,DIM)
 		var hold := I18n.t("Clears on leaving practice." if _book.loan else "You can decide later. This roll stays in the case.")
-		_label(25,454,413,hold,14,SEA)
+		_label(25,454,413,hold if _bond_change.is_empty() else _bond_change,14,RED if _weaker else SEA)
 		return
 	_plate(265,125,SEA)
 	_label(37,273,380,I18n.t("How affixes work"),16,SEA)

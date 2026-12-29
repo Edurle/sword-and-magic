@@ -30,6 +30,8 @@ var _effect := ""
 var _hint := ""
 var _cost := 0
 var _point_at := ""
+## 卸下后保持真实空孔，直到重新选珠宝或星路。
+var just_removed := false
 var _source := PackedStringArray()
 
 func _init() -> void:
@@ -42,14 +44,14 @@ func _init() -> void:
 	_polish = _button(Rect2(278,491,162,44),_buy)
 	_forge = _button(Rect2(305,227,134,37),_open_workshop)
 	workshop.size = Vector2(463,557)
-	workshop.closed.connect(sync)
+	workshop.closed.connect(picked.emit)
 	workshop.edited.connect(edited.emit)
 	add_child(workshop)
 
 func _open_workshop() -> void:
 	_ask = false
 	workshop.open(_player,id)
-	sync()
+	picked.emit()
 
 func _button(rect: Rect2, callback: Callable) -> Button:
 	var b := UiKit.button("")
@@ -62,6 +64,7 @@ func _button(rect: Rect2, callback: Callable) -> Button:
 	return b
 
 func open(p: Player, star: String) -> void:
+	just_removed = false
 	workshop.hide()
 	_player = p
 	book = p.stars
@@ -94,6 +97,7 @@ func _switch_group() -> void:
 	_choose(value)
 
 func _choose(key: String) -> void:
+	just_removed = false
 	if LegendDB.has(id):
 		_legend = id
 	else:
@@ -104,6 +108,7 @@ func _choose(key: String) -> void:
 	picked.emit()
 
 func select_socket(key: String) -> void:
+	just_removed = false
 	root = key
 	_ask = false
 	picked.emit()
@@ -166,7 +171,9 @@ func _set_jewel() -> void:
 		return
 	if not book.lit.has(root) and not book.light(root,_level):
 		return
-	if _case.set_stone(root,"" if _case.sockets.get(root) == id else id,book.lit):
+	var remove: bool = _case.sockets.get(root) == id
+	if _case.set_stone(root,"" if remove else id,book.lit):
+		just_removed = remove
 		_ask = false
 		edited.emit()
 
@@ -372,7 +379,7 @@ func _draw() -> void:
 		if _case.sockets.find_key(key) != null:
 			draw_circle(center+Vector2(18,-16),4,SEA)
 		index += 1
-	_line(177,JewelDB.title(id),22,tone)
+	BattleTrim.text(self,Rect2(24,177,205,26),JewelDB.title(id)+"   ·   "+BondText.category(id),19,tone,HORIZONTAL_ALIGNMENT_LEFT)
 	var state := I18n.t("Not collected") if grade == 0 else I18n.f("Rank %d",[grade])
 	if grade < j.gain.size():
 		state += "    %d / %d"%[_case.count(id),int(JewelDB.settings.tiers[grade])]

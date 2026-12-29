@@ -740,7 +740,7 @@ func _ink(kind: String) -> Color:
 		"air": return Color("82caff")
 		"cancel": return Color("ffcc79")
 		"motion": return Color("ffb682")
-		"gear", "relic": return GOLD
+		"gear", "relic", "bond": return GOLD
 		"cast", "hit": return SEA
 		"status", "tick": return Color("ccb1fc")
 		"boss", "break": return RED

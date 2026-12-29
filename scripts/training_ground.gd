@@ -53,7 +53,7 @@ func _listen(enable: bool) -> void:
 	for pair: Array in [[p.attack_started, _attack], [p.skill_cast, _cast], [p.arts.triggered, _gear],
 			[p.battle.ailment_applied, _applied], [p.battle.monster_skill, _boss_move],
 			[p.battle.hit_motion, _motion], [p.flow.resolved, _transition], [p.aerial.pursued, _pursued], [p.reversal.noted, _defended],
-			[p.counter.noted, _counter_event], [p.relic_triggered, _relic]]:
+			[p.counter.noted, _counter_event], [p.relic_triggered, _relic], [p.bond_triggered, _bond]]:
 		var event: Signal = pair[0]
 		if enable:
 			event.connect(pair[1])
@@ -94,6 +94,9 @@ func _cast(def: SkillDef, _rank: int, _healed: int) -> void:
 	report.journal.record("cast", {"key":"skill/" + def.id})
 
 ## 只保存触发时的数值，换星路、取下珠宝或切换语言后仍可回看。
+func _bond(kind: String, value: int) -> void:
+	report.journal.record("bond", {"kind":kind,"value":value})
+
 func _relic(id: String) -> void:
 	var rule := p.stars.legend(id)
 	if not rule.is_empty():

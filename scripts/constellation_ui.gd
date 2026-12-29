@@ -24,6 +24,8 @@ var _summary: Button
 var _special: Button
 var _chest: Button
 var _gems := JewelPanel.new()
+var _bond := BondPanel.new()
+var _link: Button
 var _seals: Array[Button] = []
 var _explain: Label
 var _context: Label
@@ -77,6 +79,12 @@ func _init() -> void:
 		tile.expand_icon = true
 		tile.add_theme_constant_override("icon_max_width",30)
 		_tiles.append(tile)
+	_link = _button(Rect2(559,120,164,36),_toggle_bond)
+	_link.add_theme_font_size_override("font_size",15)
+	_bond.position = _gems.position
+	_bond.size = _gems.size
+	_bond.closed.connect(_toggle_bond)
+	add_child(_bond)
 
 func _button(rect: Rect2, callback: Callable) -> Button:
 	var b := UiKit.button("")
@@ -110,6 +118,7 @@ func open(game: Game) -> void:
 	_room = host.place.room.get_instance_id() if host.place is TrainingGround else 0
 	_dirty = false
 	show()
+	_bond.hide()
 	get_tree().paused = true
 	_select(selected if selected in ConstellationDB.stars else "echo")
 
@@ -132,7 +141,9 @@ func _input(event: InputEvent) -> void:
 	if not visible or event is InputEventMouse:
 		return
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_skills"):
-		if _gems.visible and _gems.workshop.visible:
+		if _bond.visible:
+			_toggle_bond()
+		elif _gems.visible and _gems.workshop.visible:
 			_gems.workshop.leave()
 		elif _gems.visible:
 			_toggle_case()
@@ -159,6 +170,7 @@ func _chart_pick(id: String) -> void:
 		_select(id)
 
 func _toggle_case() -> void:
+	_bond.hide()
 	if _gems.visible:
 		_select(selected)
 	else:
@@ -166,11 +178,28 @@ func _toggle_case() -> void:
 		_gems.open(p,selected)
 		_sync()
 
+func _toggle_bond() -> void:
+	_bond.visible = not _bond.visible
+	_sync()
+
+func _sync_bond() -> void:
+	_bond.sync(book,_gems)
+	_link.visible = _gems.visible or not _bond.current.is_empty()
+	_link.text = _bond.caption()
+	_link.tooltip_text = I18n.t("Jewel bond")
+	if not _bond.bond.is_empty():
+		_link.tooltip_text += "\n"+BondText.effect(_bond.bond)+"\n"+BondText.hint(_bond.bond,book.bindings.size())
+	_link.add_theme_color_override("font_color",BondText.COLORS.get(_bond.bond.get("kind",""),GOLD))
+	chart.bond = _bond.bond
+	chart.trial = _bond.preview != ""
+	chart.queue_redraw()
+
 func _on_jewel() -> void:
 	_dirty = true
 	_sync()
 
 func _select(id: String) -> void:
+	_bond.hide()
 	_gems.hide()
 	_confirm = false
 	selected = id
@@ -245,11 +274,7 @@ func _sync() -> void:
 	_sample = ""
 	_preview = ""
 	_tip = ""
-	var projected := StarBook.new()
-	projected.apply_save(book.to_save())
-	projected.jewels.use_class(p.class_id)
-	projected.loan = book.loan
-	projected.jewels.sockets = book.jewels.sockets.duplicate()
+	var projected := book.preview_copy()
 	var total := p.stat_bonuses.duplicate()
 	var original := book.stats()
 	for key: String in original:
@@ -292,8 +317,10 @@ func _sync() -> void:
 	_refund.visible = form != "" and active and not chest
 	if chest:
 		_gems.sync()
+		_sync_bond()
 		queue_redraw()
 		return
+	_sync_bond()
 	_action.position.x = 931 if _refund.visible else 788
 	_action.size.x = 269 if _refund.visible else 412
 	_action.disabled = remain < price

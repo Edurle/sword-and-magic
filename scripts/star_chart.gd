@@ -9,6 +9,9 @@ const MILK := Color("fff1ca")
 var book: StarBook
 var player: Player
 var socket_root := ""
+## 实线为当前双珠，虚线为预览。镶孔本身仍画真实收藏。
+var bond := {}
+var trial := false
 var selected := ""
 var hover := ""
 var _route := []
@@ -123,6 +126,8 @@ func _draw() -> void:
 		for target: String in ConstellationDB.links[id]:
 			if id < target:
 				_edge(id,target)
+	if not bond.is_empty():
+		_bond_arc()
 	for id: String in ConstellationDB.stars:
 		_node(id)
 	_core()
@@ -140,6 +145,27 @@ func _draw() -> void:
 		draw_colored_polygon(rim,Color("171324"))
 		BattleTrim.line(self,rim,GOLD)
 		BattleTrim.text(self,r,caption,14,MILK)
+
+## 沿内圈取最短弧，按共鸣档次点出一至三颗星，避开中央的总览和六个可点的镶孔。
+func _bond_arc() -> void:
+	var a: int = ConstellationDB.stars[bond.roots[0]].sector
+	var b: int = ConstellationDB.stars[bond.roots[1]].sector
+	var sweep := (b-a if b-a <= 3 else b-a-6)*60
+	var tone: Color = BondText.COLORS[bond.kind]
+	var start := a*60-90
+	var line := PackedVector2Array()
+	for i in 61:
+		line.append(_point(start+sweep*i/60.0,62))
+	draw_polyline(line,Color(tone,0.22),7,true)
+	for i in 60:
+		if not trial or i%5 < 3:
+			draw_line(line[i],line[i+1],tone,2.0,true)
+	for i in bond.tier:
+		var pos := _point(start+sweep*0.5+(i-(bond.tier-1)*0.5)*11,62)
+		_spark(pos,7.5,4,4,SKY)
+		_spark(pos,6.2,2.6,4,tone)
+	for key: String in bond.roots:
+		draw_arc(point(key),23,0,TAU,56,tone,2.0,true)
 
 func _lit(key: String) -> bool:
 	return key == ConstellationDB.CENTER or book.lit.has(key)

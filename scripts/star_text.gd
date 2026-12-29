@@ -74,6 +74,8 @@ static func estimate(p: Player, def: SkillDef, form: String, values: Dictionary,
 		"archer": BowRelics.preview(p,def,motion,form,chart)
 		"steamwright": SteamRelics.preview(p,def,motion,chart)
 		"sorceress": SigilRelics.cast(p,def,motion,SigilRelics.draw_count(p,def),false,chart)
+	if form != "" and not StarMotion.rules().is_empty():
+		GemImpact.apply(motion,chart.bond())
 	return PackedStringArray([before,hits(motion)])
 
 ## 形态页、技能提示和传奇页均使用相同的实际倍率和速度修正。

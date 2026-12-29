@@ -759,6 +759,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if star_form != "":
 		var line := I18n.t(ConstellationDB.stars[star_form].name)+"  ·  "+StarText.preview(player,def,star_form,player.stars.mods(player.stat_bonuses))
 		var legend := StarText.legend(player,def,player.stars)
+		var bond := player.stars.bond()
+		if not bond.is_empty():
+			line += "\n"+BondText.summary(bond)
 		if legend != "":
 			line += "\n"+legend
 		effects.append(line)

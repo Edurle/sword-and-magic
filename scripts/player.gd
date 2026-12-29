@@ -96,6 +96,8 @@ signal star_guarded(amount: int)
 ## 碎盾之心献祭的盾值和本次职业重击的增伤百分比。
 signal ward_spent(amount: int, boost: int)
 signal relic_triggered(id: String)
+## 实际命中才通知训练场，接力还需至少推进一个技能的冷却。
+signal bond_triggered(kind: String, value: int)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
 signal skill_failed(def: SkillDef, reason: String)
@@ -953,6 +955,8 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 				SigilRelics.cast(self,def,motion,spent)
 			"steamwright":
 				SteamRelics.cast(self,def,motion,heat_before)
+		if form != "" and not StarMotion.rules().is_empty():
+			GemImpact.apply(motion,stars.bond())
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)

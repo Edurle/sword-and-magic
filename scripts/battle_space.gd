@@ -13,6 +13,7 @@ extends Node
 ##             暴击最后乘暴击伤害(暴击的乘数是最后一步; Hitbox.damage / Entity.damage_taken);
 ##             目标带着对得上的护盾时先从盾值里扣、扣完的部分才掉 HP(Entity._absorb, 任务 54), hit_landed 的 damage 是实际掉的 HP
 ##   护盾: 结算一下之前先记下它被哪种护盾挡着(Entity.shield_against)——把护盾打碎的那一下也算它挡着的: 没有受击反应, 它带的减益 / 控制类异常状态也上不了
+##   双珠共鸣只给无盾且实际扣血的怪物直击记账，击破护盾的当次仍被格挡。
 ##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied; 被魔法护盾挡着的魔法那一下带的减益上不了
 ##   异常状态(和 DNF 的灼烧 / 眩晕一样): 打中了之后判定段上带异常状态的掷发动几率(Entity.try_ailment, 几率看目标的抗性和等级), 上了发 ailment_applied;
 ##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 被护盾挡着的那一下带的控制类异常状态不上(魔法护盾 / 物理护盾 = 霸体), 魔法的持续伤害不掉血;
@@ -490,6 +491,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			var link_poise := 0
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster and not hitbox.def.returned:
+				GemImpact.landed(attacker,hitbox.def)
 				if hitbox.def.kind == AttackDef.Kind.MELEE:
 					axe_contact = true
 				link_poise = attacker.arts.gear_hit(attacker, hitbox.def, target, was_airborne, broken)

@@ -129,6 +129,19 @@ static func _sum(total: Dictionary, add: Dictionary) -> void:
 	for key: String in add:
 		total[key] = int(total.get(key,0))+int(add[key])
 
+## 双珠按实际镶孔与词缀即时共鸣，绑定技能在职业传奇拆段后结算。预览和训练使用自己的星盘。
+func bond() -> Dictionary:
+	return GemBond.read(jewels,lit)
+
+## 预览不借用原版的镶嵌状态；训练借用的珠宝可能没有正式收集进度。
+func preview_copy() -> StarBook:
+	var copy := StarBook.new()
+	copy.apply_save(to_save())
+	copy.jewels.sockets = jewels.sockets.duplicate()
+	copy.jewels.use_class(jewels.job)
+	copy.loan = loan
+	return copy
+
 ## 无需绑定的特殊机制。所有角色共享规则表，角色只保存点亮的节点。
 ## 传奇不需要绑定到特定星路。只在已点亮的镶孔生效，星路越完整，收益越强。
 func legend(id: String) -> Dictionary:

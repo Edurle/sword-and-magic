@@ -70,6 +70,8 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 var air_aim := 0
 ## 同一施放的原始各段共用的项链触发记录，换装失效，不存入资源模板。
 var necklace_cast: Dictionary = {}
+## 双珠共鸣的命中记录。接力跨段共享，牵引和增伤只记在末段。
+var bond_cast: Dictionary = {}
 ## 衍生震波不参与项链与装备连携。原招同一施放的所有判定共用一次连携机会。
 var branch := false
 ## 截下的飞行物由玩家击返，独立结算，不触发二次拦截。
