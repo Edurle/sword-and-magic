@@ -1372,9 +1372,9 @@ func _test_affix_rules() -> void:
 	old["version"] = 5
 	SaveDB.errors = PackedStringArray()
 	var upgraded: Dictionary = SaveDB.sanitize(old)
-	_check(SaveDB.VERSION == 19 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
+	_check(SaveDB.VERSION == 20 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
 		and int(clean["version"]) == SaveDB.VERSION and int(upgraded["version"]) == SaveDB.VERSION and upgraded["player"]["inventory"]["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1},
-		"AFFIX SAVE: the save is version 19 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
+		"AFFIX SAVE: the save is version 20 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 84)
 	var capture_broken: String = _capture_compiles()
@@ -1431,11 +1431,11 @@ func _test_affix_ui() -> void:
 	_check(I18n.current() == "en" and zh_tip == PackedStringArray(["后缀 · 命中率 +2%  [1–3]", "前缀 · 最大HP +27  [10–30]", "前缀 · 智力 +2  [2–6]  ·  已锁定"]) and texts.call(items._tt_affix) == shown,
 		"AFFIX UI (Chinese): the lines and the locked mark follow the language, in both directions")
 	# 物品栏第 4 行还锁着: 停上去是"怎么开"的提示框, 词条那一块跟着别的收起来; 回到那一件又出来
-	var locked_slot := Inventory.Ref.bag("equipment", inv.open_rows * int(Inventory.TAB_GRID.x))
-	await _mouse_move(at.call(locked_slot))
-	var locked_tip: bool = tooltip.visible and items._tt_name.text == "Locked" and not items._tt_affix.visible
+	var empty_slot := Inventory.Ref.bag("equipment", 23)
+	await _mouse_move(at.call(empty_slot))
+	var empty_tip: bool = not tooltip.visible and not items.slot_view(empty_slot).locked
 	await _mouse_move(at.call(blade))
-	_check(locked_tip and items._tt_affix.visible and texts.call(items._tt_affix) == shown, "AFFIX UI: hovering a locked slot swaps the tooltip for the 'how to open' one with no line block in it; back on the piece the block is back")
+	_check(empty_tip and items._tt_affix.visible and texts.call(items._tt_affix) == shown, "AFFIX UI: an empty fourth-row cell hides the tooltip and moving back restores the affixes")
 
 	# ---- 铁匠铺的转换页
 	await _press("toggle_inventory")

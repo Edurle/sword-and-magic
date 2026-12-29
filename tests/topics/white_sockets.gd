@@ -121,11 +121,13 @@ func _test_white_space() -> void:
 	var ref := Inventory.Ref.bag("equipment", 0)
 	inv.add_stack(piece)
 	var iron := ItemDB.item(IRON)
-	inv.add(iron, (inv._capacity() - 1) * iron.max_stack)
+	for i in Inventory.PAGE_SIZE - 1:
+		inv._put(Inventory.Ref.bag("material", i), ItemStack.new(iron, iron.max_stack))
 	inv.add(ItemDB.item(TUSK), 2)
-	var before := inv.to_save()
-	_check(not WhiteSockets.change(inv, ref, piece, 0, "") and inv.to_save() == before, "Full material tab blocks a refund atomically")
-	_check(not WhiteSockets.change(inv, ref, piece, 0, TUSK) and inv.to_save() == before, "Full material tab cannot consume from a stack and lose the old piece")
+	_check(WhiteSockets.change(inv, ref, piece, 0, "") and inv.cell_count("material") == 48 and inv.count_of(JELLY) == 1
+		and inv.count_of(TUSK) == 2, "A refund opens the next page and leaves existing materials intact")
+	_check(WhiteSockets.change(inv, ref, piece, 0, TUSK) and inv.count_of(TUSK) == 1 and WhiteSockets.change(inv, ref, piece, 0, "")
+		and inv.count_of(TUSK) == 2 and inv.count_of(JELLY) == 1, "Socketing and recovering a tusk conserve both materials across pages")
 	inv.take_items(TUSK, 1)
 	_check(WhiteSockets.change(inv, ref, piece, 0, TUSK) and inv.count_of(TUSK) == 0 and inv.count_of(JELLY) == 1
 		and piece.sockets[0] == TUSK, "A one-item stack can trade its last slot for the refunded material")

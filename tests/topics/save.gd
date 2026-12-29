@@ -36,7 +36,7 @@ func _test_gear_save() -> void:
 	full = _sample_save()
 	full["player"]["inventory"] = kit.to_save()
 	var clean: Dictionary = SaveDB.sanitize(full)["player"]["inventory"]
-	_check(SaveDB.errors.is_empty() and int(clean["expanded"]) == 3 and clean["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1}
+	_check(SaveDB.errors.is_empty() and not clean.has("expanded") and clean["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1}
 		and clean["equipped"]["weapon"] == {"id": "training_sword", "count": 1, "sockets":["","",""]} and clean["equipped"]["shoes"] == {"id": "leather_boots", "count": 1, "sockets":["","",""]},
 		"GEAR SAVE: plain blue piece has id and count, white starters keep three empty sockets - reinforcement and durability are written just when they are not the default  %s" % str(SaveDB.errors))
 
@@ -45,9 +45,9 @@ func _test_gear_save() -> void:
 	old["version"] = 1
 	var upgraded: Dictionary = SaveDB.sanitize(old)
 	var through_json: Dictionary = SaveDB.sanitize(JSON.parse_string(JSON.stringify(old)))
-	_check(SaveDB.errors.is_empty() and int(upgraded["version"]) == SaveDB.VERSION and int(upgraded["player"]["inventory"]["expanded"]) == ItemDB.open_rows()
+	_check(SaveDB.errors.is_empty() and int(upgraded["version"]) == SaveDB.VERSION and not upgraded["player"]["inventory"].has("expanded")
 		and upgraded["player"]["inventory"]["equipped"]["weapon"] == {"id": "training_sword", "count": 1} and through_json["player"]["inventory"]["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1},
-		"GEAR SAVE: a version 1 save reads as it is (through JSON too) - comes out as version 2, the config's rows open, plain gear")
+		"GEAR SAVE: a version 1 save reads as it is (through JSON too) - all rows open, plain gear")
 	var older := _sample_save()
 	older["version"] = 0
 	_check(SaveDB.sanitize(older).is_empty() and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "这里只认识 1 ~ %d" % SaveDB.VERSION), "GEAR SAVE: version 0 is no version at all")
@@ -68,15 +68,15 @@ func _test_gear_save() -> void:
 	bad["player"]["inventory"]["buyback"]["forge"] = [{"id": "iron_sword", "count": 1, "total": 30, "plus": 20, "durability": 4.0}]
 	bad["player"]["inventory"]["expanded"] = 9
 	var fixed: Dictionary = SaveDB.sanitize(bad)["player"]["inventory"]
-	_check(SaveDB.errors.size() == 6 and _reports(SaveDB.errors, "training_sword 的强化等级(99)比 13 大, 夹到 13") and _reports(SaveDB.errors, "leather_boots 的耐久('-5.0')不是一个 0 ~ 32 的数")
+	_check(SaveDB.errors.size() == 5 and _reports(SaveDB.errors, "training_sword 的强化等级(99)比 13 大, 夹到 13") and _reports(SaveDB.errors, "leather_boots 的耐久('-5.0')不是一个 0 ~ 32 的数")
 		and _reports(SaveDB.errors, "swift_boots 的耐久('99.0')不是一个 0 ~ 32 的数") and _reports(SaveDB.errors, "novice_medal 的强化等级(4)比 0 大, 夹到 0")
-		and _reports(SaveDB.errors, "回购列表里 iron_sword: iron_sword 的强化等级(20)比 13 大, 夹到 13") and _reports(SaveDB.errors, "物品栏开了几行(9)比 4 大, 夹到 4"),
-		"GEAR SAVE: a reinforcement level above the slot's top, a durability outside 0 ~ max, a level on what cannot be reinforced and a row count past the tab are each reported and pulled back  %s" % str(SaveDB.errors))
+		and _reports(SaveDB.errors, "回购列表里 iron_sword: iron_sword 的强化等级(20)比 13 大, 夹到 13") and not fixed.has("expanded"),
+		"GEAR SAVE: a reinforcement level above the slot's top, a durability outside 0 ~ max, a level on what cannot be reinforced are each reported and pulled back  %s" % str(SaveDB.errors))
 	var gear_out: Array = fixed["bag"]["equipment"]
 	_check(fixed["equipped"]["weapon"] == {"id": "training_sword", "count": 1, "plus": 13} and fixed["equipped"]["shoes"] == {"id": "leather_boots", "count": 1}
 		and gear_out[2] == {"id": "iron_sword", "count": 1, "plus": 12, "durability": 7.5} and gear_out[3] == {"id": "swift_boots", "count": 1, "plus": 1}
 		and gear_out[4] == {"id": "novice_medal", "count": 1} and fixed["bag"]["consumable"][1] == {"id": "potion_hp_small", "count": 2}
-		and fixed["buyback"]["forge"] == [{"id": "iron_sword", "count": 1, "plus": 13, "durability": 4.0, "total": 30}] and int(fixed["expanded"]) == 4,
+		and fixed["buyback"]["forge"] == [{"id": "iron_sword", "count": 1, "plus": 13, "durability": 4.0, "total": 30}] and fixed["bag"]["equipment"].size() == 24,
 		"GEAR SAVE: what was good stays - the +12 / 7.5 sword, the +1 boots, the buy-back sword's durability; the rest is pulled back to what the game can use")
 	# 磨损了的(耐久 0)存进去读出来还是磨损的: 0 是合法的耐久, 不报错、不替玩家修
 	var spent_save := _sample_save()
@@ -108,14 +108,13 @@ func _test_gear_save() -> void:
 	mats.resize(24)
 	mats[18] = {"id": "ogre_tusk", "count": 2}
 	var moved_fixed: Dictionary = SaveDB.sanitize(moved)["player"]["inventory"]
-	_check(SaveDB.errors.size() == 3 and _reports(SaveDB.errors, "物品栏 equipment 页第 19 格还锁着, 里面的东西放不下, 丢掉")
-		and _reports(SaveDB.errors, "物品栏 equipment 页第 24 格还锁着, 里面的东西放不下, 丢掉") and _reports(SaveDB.errors, "物品栏 material 页第 19 格还锁着, 里面的东西挪到第 2 格"),
-		"GEAR SAVE: gear found on a locked row moves to an open slot of its page - or is dropped when the page has no open slot left; both are reported  %s" % str(SaveDB.errors))
+	_check(SaveDB.errors.is_empty(), "GEAR SAVE: all rows are now valid even when the prior inventory was full  %s" % str(SaveDB.errors))
 	var out_page: Array = moved_fixed["bag"]["equipment"]
 	var out_mats: Array = moved_fixed["bag"]["material"]
-	_check(out_page[17] == {"id": "iron_sword", "count": 1} and _empty_from(out_page, 18) and out_mats[0] == {"id": "slime_jelly", "count": 3}
-		and out_mats[1] == {"id": "ogre_tusk", "count": 2} and out_mats[18] == null and int(moved_fixed["expanded"]) == 3,
-		"GEAR SAVE: the moved stack keeps its count and the locked slots come back empty")
+	_check(out_page[17] == {"id": "iron_sword", "count": 1} and out_page[18] == {"id": "copper_ring", "count": 1, "plus": 2}
+		and out_page[23] == {"id": "leather_coat", "count": 1} and out_mats[0] == {"id": "slime_jelly", "count": 3}
+		and out_mats[1] == null and out_mats[18] == {"id": "ogre_tusk", "count": 2} and not moved_fixed.has("expanded"),
+		"GEAR SAVE: slots keep their exact positions and counts without any row unlocks")
 	var opened := moved.duplicate(true)
 	opened["player"]["inventory"]["expanded"] = 4
 	var kept: Dictionary = SaveDB.sanitize(opened)["player"]["inventory"]
@@ -261,11 +260,11 @@ func _test_save_data() -> void:
 		"SAVE FILE: unknown items and items on the wrong page become empty slots, counts are clamped to the stack size / set to 1")
 	_check((fi["bag"]["consumable"] as Array).size() == slots and _empty_from(fi["bag"]["consumable"], 0) and fi["bag"].size() == 3 and fi["bag"]["material"][0] == {"id": "slime_jelly", "count": 3},
 		"SAVE FILE: a page that is not an array is emptied, an unknown page is dropped")
-	_check(fi["quick"].slice(0, 3) == [null, {"id": "potion_hp_small", "count": 1}, {"id": "potion_hp_large", "count": 999}] and _empty_from(fi["quick"], 3),
+	_check(fi["quick"].slice(0, 3) == [null, {"id": "potion_hp_small", "count": 1}, {"id": "potion_hp_large", "count": 5000}] and _empty_from(fi["quick"], 3),
 		"SAVE FILE: the quick bar only takes consumables, with sane counts")
 	_check(fi["buyback"] == {"general_store": [{"id": "copper_ring", "count": 1, "total": 0}]}, "SAVE FILE: buy-back lists lose unknown shops / items and get sane counts")
 	_check(fixed["cleared"] == {"forest_trail": 4}, "SAVE FILE: a clear above the last difficulty is clamped, unknown dungeons and non-integers go")
-	_check(SaveDB.errors.size() == 36 and _reports(SaveDB.errors, "技能 'no_such_skill' 不认识了, 丢掉") and _reports(SaveDB.errors, "'potion_hp_small' 不属于这一页") \
+	_check(SaveDB.errors.size() == 35 and _reports(SaveDB.errors, "技能 'no_such_skill' 不认识了, 丢掉") and _reports(SaveDB.errors, "'potion_hp_small' 不属于这一页") \
 		and _reports(SaveDB.errors, "回购列表里的商店 'no_such_shop'") and _reports(SaveDB.errors, "回购列表里 copper_ring 没写卖得了多少(total), 丢掉") and _reports(SaveDB.errors, "地牢 'no_such_dungeon' 不认识了, 丢掉"),
 		"SAVE FILE: every repair is reported  [%d] %s" % [SaveDB.errors.size(), str(SaveDB.errors)])
 

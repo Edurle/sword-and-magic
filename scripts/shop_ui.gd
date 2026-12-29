@@ -107,6 +107,18 @@ var _ticket: Button
 ## 强化的时候用不用保护券(任务 84): 开着 = 这一步有用券的写法、身上又有券就用。只记着这一会儿, 不存盘
 var use_ticket := true
 var _close: Button
+var _browser := HBoxContainer.new()
+var _query := LineEdit.new()
+var _searched := ""
+var _pager := UiKit.label("",WardrobeTrim.GOLD,14)
+var _arrows: Array[Button] = []
+var _indices := {}
+var _offers: Array[Inventory.Ref] = []
+var _offers_tab := -1
+var _offers_revision := -1
+var _browsing := false
+var _page := 0
+var _end := 0
 var _socket_panel := SocketPanel.new()
 var _affix_panel := AffixForgePanel.new()
 ## 确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板。开着的时候 _pending_kind 是要办的事, _pending 是东西在哪一格,
@@ -174,6 +186,7 @@ func _ready() -> void:
 	box.add_child(_tabs_box)
 	_build_tabs([])
 
+	_build_browser(box)
 	# 货单
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -252,6 +265,8 @@ func _bind() -> void:
 		game.player.kits.changed.connect(_sync_affix_panel)
 
 func _process(delta: float) -> void:
+	if visible and _browser.visible and _searched != _query.text:
+		_change_page(0)
 	if _status_time > 0.0:
 		_status_time -= delta
 		if _status_time <= 0.0:
@@ -286,6 +301,8 @@ func open(shop_id: String) -> void:
 	for service in shop.services:
 		tabs.append(int(SERVICE_TABS[service]))
 	_build_tabs(tabs)
+	_query.clear()
+	_page = 0
 	_tab = Tab.BUY
 	_scroll.scroll_vertical = 0
 	cancel_confirm()
@@ -452,6 +469,8 @@ func _select_tab(i: int) -> void:
 		_status.text = ""
 	if _tab == Tab.IMPRINT:
 		_imprint.reset()
+	_query.clear()
+	_page = 0
 	_tab = i
 	_scroll.scroll_vertical = 0
 	_reroll_piece = null   # 离开转换页: 下次进来从列表开始
@@ -518,7 +537,7 @@ func _sell(ref: Inventory.Ref) -> void:
 
 ## 真的卖了: 东西离开那一格, 状态行写卖了多少
 func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
-	var got := mini(ShopDB.sell_price(stack.def) * stack.count, ShopDB.gold_max() - game.player.inventory.gold)
+	var got := mini(Inventory.sale_total(stack), ShopDB.gold_max() - game.player.inventory.gold)
 	match game.player.inventory.sell(shop.id, ref):
 		Inventory.Trade.OK:
 			_flash(I18n.f("Sold  +%s G", [I18n.num(got)]), UiKit.GOOD)
@@ -862,7 +881,7 @@ func _write_confirm() -> void:
 		_write_imprint_confirm()
 		return
 	var def := stack.def
-	var clipped := _pending_kind == ASK_SELL and game.player.inventory.gold + ShopDB.sell_price(def) * stack.count > ShopDB.gold_max()
+	var clipped := _pending_kind == ASK_SELL and game.player.inventory.gold + Inventory.sale_total(stack) > ShopDB.gold_max()
 	if _confirm_icon != null:
 		_confirm_icon.texture = RealmArt.item_icon(def)
 		var line := ""
@@ -873,7 +892,7 @@ func _write_confirm() -> void:
 			ASK_DISASSEMBLE:
 				line = I18n.f("Gives  %s", [_range_text(GearDB.disassemble_outputs(def))])
 			_:
-				line = I18n.f("Sell price  %s G", [I18n.num(ShopDB.sell_price(def) * stack.count)])
+				line = I18n.f("Sell price  %s G", [I18n.num(Inventory.sale_total(stack))])
 		if clipped:
 			line = I18n.f("Gold limit   ·   you receive %s G", [I18n.num(ShopDB.gold_max() - game.player.inventory.gold)])
 		_confirm_quote.text = line
@@ -894,7 +913,7 @@ func _write_confirm() -> void:
 			_confirm_yes.text = I18n.t("Disassemble")
 		_:
 			_confirm_title.text = I18n.t("Sell this item?")
-			_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back at this shop.", [I18n.num(ShopDB.sell_price(def) * stack.count)])
+			_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back at this shop.", [I18n.num(Inventory.sale_total(stack))])
 			_confirm_yes.text = I18n.t("Sell")
 
 	if _confirm_icon != null:
@@ -979,16 +998,18 @@ func _refresh() -> void:
 	if not _pending_recipe.is_empty() and not _recipe_valid():
 		cancel_confirm()
 		_flash(I18n.t("The item changed. Select it again."),UiKit.BAD)
+	var was_browsing := _browser.visible
+	var page_refs := _page_refs(game.player.inventory)
 	var was_imprint := _imprint.visible
 	_imprint.visible = _tab == Tab.IMPRINT
 	_scroll.visible = not _imprint.visible
 	if _imprint.visible:
 		_hide_tooltip()
 		_clear_rows()
-		_imprint.refresh(game.player.inventory)
+		_imprint.refresh(game.player.inventory,page_refs)
 	else:
-		_rebuild_rows()
-	if was_imprint != _imprint.visible:
+		_rebuild_rows(page_refs)
+	if was_imprint != _imprint.visible or was_browsing != _browser.visible:
 		_fit_counter.call_deferred()
 	_hint.text = _hint_for(_tab)
 	_repair_all.visible = _tab == Tab.REPAIR
@@ -1059,7 +1080,127 @@ func _clear_rows() -> void:
 	_targets.clear()
 
 ## 货单: 按现在这一页把行建出来; 一行都没有时写一句
-func _rebuild_rows() -> void:
+## 物品服务页只实例化当前一页。先按业务条件筛选，再将搜索结果映射回真实装备对象。
+func _build_browser(box: VBoxContainer) -> void:
+	_browser.visible = false
+	box.add_child(_browser)
+	_query.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_query.add_theme_font_override("font",UiKit.font())
+	_query.add_theme_font_size_override("font_size",14)
+	_query.clear_button_enabled = true
+	_query.text_changed.connect(func(_text: String) -> void: _change_page(0))
+	_query.text_submitted.connect(func(_text: String) -> void: _query.release_focus())
+	_browser.add_child(_query)
+	for i in 5:
+		if i == 2:
+			_pager.custom_minimum_size.x = 72
+			_pager.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_browser.add_child(_pager)
+			continue
+		var button := UiKit.button(["«","‹","","›","»"][i])
+		WardrobeTrim.button(button)
+		button.custom_minimum_size.x = 35
+		button.pressed.connect(_navigate.bind(i))
+		_browser.add_child(button)
+		_arrows.append(button)
+
+func _navigate(which: int) -> void:
+	_change_page([0,_page-1,0,_page+1,_end][which])
+
+func _change_page(page: int) -> void:
+	if _modal_open() or not _window.visible:
+		return
+	_page = clampi(page,0,_end)
+	_scroll.scroll_vertical = 0
+	_browsing = true
+	_refresh()
+	_browsing = false
+
+func _eligible(inv: Inventory, stack: ItemStack) -> bool:
+	if stack == null:
+		return false
+	match _tab:
+		Tab.SELL: return ShopDB.sell_price(stack.def) > 0
+		Tab.REPAIR: return inv.repair_cost(stack) > 0
+		Tab.ENHANCE:
+			return GearDB.can_enhance(stack.def) and stack.plus < GearDB.max_plus(stack.def.slot,GearDB.kind_of(stack))
+		Tab.DISASSEMBLE: return GearDB.can_disassemble(stack.def) and not WhiteSockets.occupied(stack)
+		Tab.IMPRINT: return ImprintDB.is_trophy(stack)
+		Tab.REROLL: return (not stack.affixes.is_empty() and not stack.legacy_roll) or GearDB.can_roll_blank(stack)
+	return false
+
+func _collect_offers(inv: Inventory) -> Array[Inventory.Ref]:
+	var refs: Array[Inventory.Ref] = []
+	var blanks: Array[Inventory.Ref] = []
+	if _tab == Tab.SELL:
+		for t in ItemDB.tabs():
+			var tab: String = t.id
+			for i in inv.cell_count(tab):
+				if _eligible(inv,inv.bag[tab][i]):
+					refs.append(Inventory.Ref.bag(tab,i))
+		for i in Inventory.QUICK_SIZE:
+			if _eligible(inv,inv.quick[i]):
+				refs.append(Inventory.Ref.quick(i))
+	else:
+		for ref in inv.equipment_refs(_tab == Tab.DISASSEMBLE):
+			var piece := inv.stack_at(ref)
+			if not _eligible(inv,piece):
+				continue
+			if _tab == Tab.REROLL and piece.affixes.is_empty():
+				blanks.append(ref)
+			else:
+				refs.append(ref)
+	refs.append_array(blanks)
+	return refs
+
+func _page_refs(inv: Inventory) -> Array[Inventory.Ref]:
+	_searched = _query.text
+	var refs: Array[Inventory.Ref] = []
+	if _tab in [Tab.BUY,Tab.BUYBACK] or (_tab == Tab.REROLL and _reroll_piece != null and _eligible(inv,inv.stack_at(_reroll_piece))):
+		_browser.hide()
+		return refs
+	# 只有翻页 / 改搜索词可复用候选。交易、加工、切换服务和重新开店均重算。
+	if _browsing and _offers_tab == _tab and inv.revision == _offers_revision:
+		refs = _offers
+	else:
+		refs = _collect_offers(inv)
+		_offers = refs
+		_offers_tab = _tab
+		_offers_revision = inv.revision
+	if refs.size() <= Inventory.PAGE_SIZE and _query.text.is_empty():
+		_browser.hide()
+		_page = 0
+		return refs
+	_browser.show()
+	_query.placeholder_text = I18n.t("Search shop items")
+	if not _query.text.is_empty():
+		var allowed := {}
+		for tab: String in inv.bag:
+			if _tab != Tab.SELL and tab != "equipment":
+				continue
+			if not _indices.has(tab):
+				_indices[tab] = BagIndex.new()
+			var index: BagIndex = _indices[tab]
+			var matches := {}
+			for i in index.find(inv,tab,_query.text,game.player.class_id):
+				matches[i] = true
+			allowed[tab] = matches
+		var visible_refs: Array[Inventory.Ref] = []
+		for ref in refs:
+			if ref.container == Inventory.Ref.BAG:
+				if allowed[ref.tab].has(ref.index):
+					visible_refs.append(ref)
+			elif (_indices.equipment as BagIndex).matches(inv.stack_at(ref),_query.text):
+				visible_refs.append(ref)
+		refs = visible_refs
+	_end = maxi(0,ceili(float(refs.size())/Inventory.PAGE_SIZE)-1)
+	_page = mini(_page,_end)
+	_pager.text = "%d / %d" % [_page+1,_end+1]
+	for i in _arrows.size():
+		_arrows[i].disabled = _page == (0 if i <= 1 else _end)
+	return refs.slice(_page*Inventory.PAGE_SIZE,(_page+1)*Inventory.PAGE_SIZE)
+
+func _rebuild_rows(page_refs: Array[Inventory.Ref]) -> void:
 	_hide_tooltip()
 	_clear_rows()
 	var inv := game.player.inventory
@@ -1069,11 +1210,8 @@ func _rebuild_rows() -> void:
 				var row_view := _add_row(shop.item(i), 1, int(shop.goods[i]["price"]), i)
 				row_view.too_dear = int(shop.goods[i]["price"]) > inv.gold   # 钱不够: 单价写成红的
 		Tab.SELL:
-			for t in ItemDB.tabs():
-				for index in Inventory.TAB_GRID.x * Inventory.TAB_GRID.y:
-					_add_sell_row(inv, Inventory.Ref.bag(t["id"], index))
-			for index in Inventory.QUICK_SIZE:
-				_add_sell_row(inv, Inventory.Ref.quick(index))
+			for ref in page_refs:
+				_add_sell_row(inv,ref)
 		Tab.BUYBACK:
 			var list: Array = inv.buyback_of(shop.id)
 			for i in list.size():
@@ -1081,32 +1219,25 @@ func _rebuild_rows() -> void:
 				if sold.def != null:
 					_add_row(sold.def, sold.count, int(list[i]["total"]), i, sold)
 		Tab.REPAIR:
-			for ref in inv.equipment_refs():
+			for ref in page_refs:
 				var stack := inv.stack_at(ref)
 				var cost := inv.repair_cost(stack)
-				if cost <= 0:
-					continue
 				var row_view := _add_row(stack.def, 1, cost, ref, stack)
 				row_view.note = "%d/%d" % [stack.durability_shown(), stack.def.durability]
 				row_view.note_bad = stack.is_broken()
 				row_view.too_dear = cost > inv.gold
 		Tab.ENHANCE:
-			for ref in inv.equipment_refs():
+			for ref in page_refs:
 				var stack := inv.stack_at(ref)
-				# 打了红字的是增幅(任务 84): 走增幅的那一套(上限 / 成功率 / 花费)
 				var kind := GearDB.kind_of(stack)
-				if not GearDB.can_enhance(stack.def) or stack.plus >= GearDB.max_plus(stack.def.slot, kind):
-					continue   # 不能强化的部位 / 到顶了
 				var cost := GearDB.enhance_cost(stack.def, stack.plus, kind)
 				var row_view := _add_row(stack.def, 1, 0, ref, stack)
 				row_view.note = "→ +%d" % (stack.plus + 1) if kind == GearDB.Kind.ENHANCE else "→ +%d  ·  %s" % [stack.plus + 1, I18n.t("Amplify")]
 				row_view.right = "%d%%  ·  %s" % [roundi(GearDB.enhance_chance(stack.def.slot, stack.plus, stack.def.rarity, kind)), _cost_text(cost)]
 				row_view.too_dear = not inv.can_afford(cost)
 		Tab.DISASSEMBLE:
-			for ref in inv.equipment_refs(true):
+			for ref in page_refs:
 				var stack := inv.stack_at(ref)
-				if not GearDB.can_disassemble(stack.def) or WhiteSockets.occupied(stack):
-					continue
 				var row_view := _add_row(stack.def, 1, 0, ref, stack)
 				row_view.right = "→ " + _range_text(GearDB.disassemble_outputs(stack.def))
 		Tab.REROLL:
@@ -1116,16 +1247,7 @@ func _rebuild_rows() -> void:
 				piece = null
 			if piece == null:
 				_reroll_piece = null
-				var candidates: Array[Inventory.Ref] = []
-				var blanks: Array[Inventory.Ref] = []
-				for ref in inv.equipment_refs():
-					var stack := inv.stack_at(ref)
-					if not stack.affixes.is_empty() and not stack.legacy_roll:
-						candidates.append(ref)
-					elif GearDB.can_roll_blank(stack):
-						blanks.append(ref)
-				candidates.append_array(blanks)
-				for ref in candidates:
+				for ref in page_refs:
 					var stack := inv.stack_at(ref)
 					var cost := GearDB.affix_reroll_cost(stack.def)
 					var row_view := _add_row(stack.def, 1, 0, ref, stack)
@@ -1137,7 +1259,8 @@ func _rebuild_rows() -> void:
 	if _sign != null:
 		for row_view in _rows:
 			_prepare_row(row_view)
-		_scroll.custom_minimum_size.y = CounterTrim.HEIGHT * CounterTrim.ROWS + 3 * (CounterTrim.ROWS - 1)
+		var visible_rows := CounterTrim.ROWS - int(_browser.visible)
+		_scroll.custom_minimum_size.y = CounterTrim.HEIGHT * visible_rows + 3 * (visible_rows - 1)
 		if _rows.size() <= CounterTrim.ROWS - 2:
 			var gap := _scroll.custom_minimum_size.y - _rows.size() * (CounterTrim.HEIGHT + 3)
 			_rows_box.add_child(CounterTrim.Endmark.new(gap, _empty_text() if _rows.is_empty() else ""))
@@ -1149,6 +1272,10 @@ func _rebuild_rows() -> void:
 
 ## 加工和镶嵌共用同一层返回键，先于商店和背包处理。Shift 沿用鼠标事件带的修饰状态。只重绘报价，不重建滚动列表，也不向存档写入任何东西。
 func _input(event: InputEvent) -> void:
+	if _query.has_focus() and event.is_action_pressed("ui_cancel"):
+		_query.release_focus()
+		get_viewport().set_input_as_handled()
+		return
 	if _socket_panel.visible or _affix_panel.visible:
 		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory"):
 			if _affix_panel.visible:
@@ -1302,7 +1429,7 @@ func _add_sell_row(inv: Inventory, ref: Inventory.Ref) -> void:
 	# 穿在身上的不列; 商店不收的(定价 0)也不列
 	if stack == null or ShopDB.sell_price(stack.def) <= 0:
 		return
-	_add_row(stack.def, stack.count, ShopDB.sell_price(stack.def) * stack.count, ref, stack)
+	_add_row(stack.def, stack.count, Inventory.sale_total(stack), ref, stack)
 
 ## stack = 这一格(提示框里带着它的强化等级 / 耐久; 商店的货这种新的不传), note = 名字后面的小字, right = 右边自己写的字(不写是价钱)
 func _add_row(def: ItemDef, count: int, price: int, target: Variant, stack: ItemStack = null) -> GoodsRow:

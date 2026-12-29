@@ -123,7 +123,7 @@ func _source(g: Game, key: String) -> Inventory:
 	if _rack.has(key):
 		inv.bag[KitGear.TAB].assign(_rack[key].bag)
 		inv.equipped = _rack[key].worn.duplicate()
-		inv.open_rows = g.player.inventory.open_rows
+		inv.reindex(KitGear.TAB)
 	else:
 		inv.apply_save((g.place as TrainingGround).origin.player.inventory)
 	return inv
@@ -158,6 +158,7 @@ func apply(g: Game, index: int) -> bool:
 	if source != p.inventory:
 		p.inventory.equipped.assign(source.equipped)
 		p.inventory.bag[KitGear.TAB].assign(source.bag[KitGear.TAB])
+		p.inventory.reindex(KitGear.TAB)
 	KitSkills.install(p.skills,plan.skills)
 	KitChart.install(p.stars,plan.stars)
 	p.inventory.changed.emit()

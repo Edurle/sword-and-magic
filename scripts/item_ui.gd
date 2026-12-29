@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## 稀有秘技按当前职业提示目标、未学习状态和触发条件。
-## 普通模式使用双列装备页。原画随职业切换，背包显示当前分类空位，悬停比较整套装备的数值加成。
+## 普通模式使用双列装备页。原画随职业切换，背包显示本页空位或筛选命中数，悬停比较整套装备的数值加成。
 ## 装备说明列出单件的变招与触发条件，套装效果单列。首领专属装备另标出产地。
 ## 散件按实例显示底材品质、实际属性与词条的上下限，金字标出满值。模板和旧件不虚构品质。
 ## 联动预览只与身上其他部位配对，背包、地图与铁匠铺候选统一按换上后计算。
@@ -19,11 +19,11 @@ extends CanvasLayer
 ##                    增幅书(任务 84)是选目标的: 右键一下进入"选一件装备", 再左键点物品栏装备页 / 纸娃娃上的一件(能打的格子描红框)——
 ##                    Esc / 右键 / 点到别的格子取消(见 _targeting / _on_slot_clicked / _write_hints)
 ##   Shift + 左键     快速移动: 物品栏里的装备 -> 部位, 部位 -> 物品栏, 物品栏和快捷栏之间的消耗品
-##   整理 Sort        把这一页排好
+##   整理 Sort        整理当前分类，拿着物品或选择目标时禁用
 ##   拖 EQUIPMENT 标题  把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
 ## 物品栏那一列最下面一行靠右是身上带着的金币(和 DNF 一样金币不是物品, 写在物品栏窗口里)。
-## 物品栏的行(和 DNF 一样一开始没全开): 没扩充到的行画得暗一截、中间一把锁(ItemSlot.locked, 开了几行在 Inventory.open_rows),
-## 鼠标停在锁着的格子上提示框只写一句怎么开; 锁着的格子不接鼠标。
+## 同一组 24 格按页复用。未检索时直接访问本页，检索后仍指向原来的物品栏格子；滚轮可在拖动时翻页。
+## 搜索框交由 LineEdit 处理输入法，Esc 清除检索。关注角标来自掉落过滤器。共享仓库只在城镇开放。
 ## 强化过的装备角上写强化等级(+3, ItemSlot.plus_text; 增幅的——打了红字的——是红字, 任务 84), 磨损了(耐久 0)的图标泛红; 提示框里装备多写: 强化加的属性、耐久、所属套装
 ## (现在穿着几件 / 套装效果; 见 _tt_enhance / _tt_durability / _tt_set); 增幅的写"Amplify +n: 强化加的属性 · 红字"(刚打了红字还没增幅的写 Red letter: 哪一种四维);
 ## 带护盾的装备(任务 81)在属性那一块里每种护盾一行、带属性攻击的(任务 82)多一行(见 _fill_stats);
@@ -57,7 +57,29 @@ var player: Player = null:
 		if is_node_ready():
 			_bind()
 
+var game: Game
 var inventory: Inventory = null
+var _index := BagIndex.new()
+var _views: Array[ItemSlot] = []
+var _matches: Array[int] = []
+var _page := 0
+var _pages := 1
+var _query := ""
+var _search := LineEdit.new()
+var _valuable: Button
+var _first: Button
+var _prev: Button
+var _next: Button
+var _last: Button
+var _page_label: Label
+var _chest_button: Button
+var _filter_button: Button
+var _chest := ChestPanel.new()
+var _filter := LootFilterPanel.new()
+var _hand_piece: ItemStack
+var _target_book: ItemStack
+var _confirm_piece: ItemStack
+var _tt_mark: Label
 
 ## 别的界面上也算"窗口里面"的面板(技能窗口 / 技能栏 / 商店窗口): 手里拿着物品点到它们上面, 不算点到窗口外面, 不会扔
 var extra_areas: Array[Control] = []
@@ -149,17 +171,77 @@ func _ready() -> void:
 	_build_confirm()
 	add_child(_socket_panel)
 	_socket_panel.closed.connect(_sync_pin)
+	add_child(_chest)
+	add_child(_filter)
+	_chest.closed.connect(_sync_pin)
+	_filter.closed.connect(_sync_pin)
+	_filter.changed.connect(_filter_changed)
 	if player != null:
 		_bind()
 
 func _bind() -> void:
-	_socket_panel.close()
-	inventory = player.inventory
-	if not inventory.changed.is_connected(_refresh):
-		inventory.changed.connect(_refresh)
+	_close_panels()
+	if inventory != null and inventory.changed.is_connected(_contents_changed):
+		inventory.changed.disconnect(_contents_changed)
+		inventory.gold_changed.disconnect(_on_gold_changed)
+		inventory.worn.disconnect(_on_worn)
+	inventory = player.inventory if player != null else null
+	if inventory != null:
+		inventory.changed.connect(_contents_changed)
 		inventory.gold_changed.connect(_on_gold_changed)
 		inventory.worn.connect(_on_worn)
+	_targeting = null
+	_target_book = null
+	_page = 0
+	_search.text = ""
+	_valuable.set_pressed_no_signal(false)
+	_contents_changed()
+
+func _contents_changed() -> void:
+	# 刷新订阅可能早于首次搜索；先丢弃旧位置，不能等其他信号回调。
+	_index.invalidate()
 	_refresh()
+
+func _filter_changed() -> void:
+	if game != null:
+		game._touch_save()
+	_refresh()
+
+func _panel_open() -> bool:
+	return _socket_panel.visible or _chest.visible or _filter.visible
+
+func _close_panels() -> void:
+	if _socket_panel.visible:
+		_socket_panel.close()
+	if _chest.visible:
+		_chest.close()
+	if _filter.visible:
+		_filter.close()
+
+func _in_town() -> bool:
+	return SharedChest.available(game)
+
+func _update_actions() -> void:
+	var busy := _hand != null or _targeting != null
+	_sort.disabled = busy
+	_filter_button.disabled = busy or game == null
+	_chest_button.disabled = busy or not _in_town()
+	if _chest.visible and not _in_town():
+		_chest.close()
+
+func _open_panel(chest: bool) -> void:
+	if not is_open() or game == null or _panel_open() or _confirm.visible or _hand != null or _targeting != null:
+		return
+	if UiWindow.pinned() != null or (chest and not _in_town()):
+		return
+	_search.release_focus()
+	hide_tooltip()
+	_hovered = null
+	if chest:
+		_chest.open(game)
+	else:
+		_filter.open(game)
+	_sync_pin()
 
 ## 身上的装备磨了一下(打中 / 被打中): 开着的提示框里的耐久那一行重写。格子里不写耐久, 别的不用动
 func _on_worn() -> void:
@@ -173,17 +255,54 @@ func _on_gold_changed(_delta: int) -> void:
 
 # ---------------------------------------------------------------- 输入
 func _input(event: InputEvent) -> void:
-	if _socket_panel.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory")):
-		_socket_panel.cancel()
-		get_viewport().set_input_as_handled()
-		return
-	# 提示框和手里的物品跟着鼠标走: 记下最近一次鼠标事件的位置
 	if event is InputEventMouse:
 		_mouse = event.position
+	if not _window.visible:
+		return
+	var cancel := event.is_action_pressed("ui_cancel")
+	if _panel_open():
+		if cancel or (event.is_action_pressed("toggle_inventory") and not get_viewport().gui_get_focus_owner() is LineEdit):
+			if _chest.visible:
+				_chest.cancel()
+			elif _filter.visible:
+				_filter.cancel()
+			else:
+				_socket_panel.cancel()
+			get_viewport().set_input_as_handled()
+		return
+	if _confirm.visible:
+		return
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			if _bag_grid.get_global_rect().has_point(_mouse) and UiWindow.top() == UiWindow.find("inventory"):
+				_go_page(_page + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
+				get_viewport().set_input_as_handled()
+			return
+		if not _search.get_global_rect().has_point(_mouse):
+			_search.release_focus()
+	if cancel and (_search.has_focus() or (_filtering() and _targeting == null and UiWindow.top() == UiWindow.find("inventory"))):
+		_search.release_focus()
+		_valuable.set_pressed_no_signal(false)
+		_set_query("")
+		get_viewport().set_input_as_handled()
+	elif _search.has_focus() and event is InputEventAction:
+		if event.is_action_pressed("ui_accept"):
+			_search.release_focus()
+		get_viewport().set_input_as_handled()
+
+## 原生输入框先处理中文候选、组合键和文字。只截住它没吃掉的游戏按键。
+func _shortcut_input(event: InputEvent) -> void:
+	if _search.has_focus() and event is InputEventKey:
+		get_viewport().set_input_as_handled()
 
 func _process(_delta: float) -> void:
 	if inventory == null:
 		return
+	if _window.visible:
+		_update_actions()
+		# 原生输入法提交及粘贴可直接写入 LineEdit，不一定触发 text_changed。
+		if _query != _search.text:
+			_set_query(_search.text)
 	_held_view.position = _mouse - Vector2(SLOT, SLOT) * 0.5
 	if _window.visible and not Game.dev_mode:
 		_refresh_doll()
@@ -198,7 +317,7 @@ func _process(_delta: float) -> void:
 		_place_tooltip()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if inventory == null:
+	if inventory == null or _panel_open() or _search.has_focus():
 		return
 	if confirm_open():
 		# 丢弃确认框开着: Esc / I 关掉它, 别的键先不管。这一下不再往下传(排在这后面的是 Game: 没人要的 Esc 在它那儿是开系统菜单)
@@ -223,7 +342,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 开 / 关物品栏窗口。关的时候手里的物品收回原来的格子、增幅书不选了(任务 84)
 func toggle_window() -> void:
-	_socket_panel.close()
+	_close_panels()
+	_search.release_focus()
 	if _window.visible:
 		_hand = null
 		_tooltip.visible = false
@@ -252,6 +372,7 @@ func cancel_targeting() -> void:
 	if _targeting == null:
 		return
 	_targeting = null
+	_target_book = null
 	_write_hints()
 
 ## 现在手里的物品的来源格, 没有返回 null
@@ -312,8 +433,8 @@ func _make_slot(ref: Inventory.Ref, caption := "", key_label := "") -> ItemSlot:
 
 func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) -> void:
 	var ref: Inventory.Ref = view.get_meta("ref")
-	if _socket_panel.visible or view.locked:
-		return   # 物品栏里锁着的格子: 什么都不做(手里拿着的东西也还拿着)
+	if _panel_open() or _confirm.visible or not inventory.is_open(ref) or view.stack != inventory.stack_at(ref):
+		return
 	if _targeting != null:
 		# 增幅书选装备(任务 84): 左键点到一件能打的装备 = 用在它身上; 点到别的格子 / 右键 = 不选了
 		var book := _targeting
@@ -339,6 +460,7 @@ func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) ->
 			_quick_move(ref)
 		elif view.stack != null:
 			_hand = ref
+			_hand_piece = view.stack
 	else:
 		if _hand != null:
 			_hand = null
@@ -349,15 +471,21 @@ func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) ->
 ## 按下之后直接拖到别的格子上松开 = 放到那个格子上。松开永远是按下的那个格子报的(鼠标被它抓住),
 ## 所以要看鼠标下面现在是哪个格子; 还在原来的格子上松开不算, 那是"拿在手里等下一步再点"。
 ## 拖出了窗口和快捷栏(不在任何格子上)松开 = 扔到地上; 开着的商店窗口上松开 = 卖给商店(sell_target)
-func _on_slot_released(view: ItemSlot, mouse_button: MouseButton) -> void:
+func _on_slot_released(_view: ItemSlot, mouse_button: MouseButton) -> void:
 	if mouse_button != MOUSE_BUTTON_LEFT or _hand == null:
 		return
 	var target := _slot_at(_mouse)
-	if target != null and target != view:
-		_place(target.get_meta("ref"))
-	elif target == null and not _inside_ui(_mouse):
+	if _panel_open() or inventory.stack_at(_hand) != _hand_piece:
+		_refresh()
+		return
+	if target != null:
+		# 拖着物品翻页后，原来的控件可能已指向另一页上的同一格位置。
+		var dst: Inventory.Ref = target.get_meta("ref")
+		if not _hand.is_same(dst):
+			_place(dst)
+	elif not _inside_ui(_mouse):
 		_drop_held()
-	elif target == null and sell_target.is_valid() and sell_target.call(_hand, _mouse):
+	elif not _window.get_global_rect().has_point(_mouse) and sell_target.is_valid() and sell_target.call(_hand, _mouse):
 		_hand = null   # 商店接手了(卖了, 或者 rare 的在等确认): 手里的东西放下
 	_refresh()
 
@@ -371,10 +499,11 @@ func _drop_held() -> void:
 	var ref := _hand
 	_hand = null
 	var stack := inventory.stack_at(ref)
-	if stack == null:
+	if stack == null or stack != _hand_piece:
 		return
 	if ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
 		_confirm_ref = ref
+		_confirm_piece = stack
 		_confirm_name.text = I18n.t(stack.def.display_name)
 		_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(stack.def.rarity))
 		_confirm.visible = true   # 钉不钉跟着调用它的地方随后的 _refresh() 同步
@@ -385,17 +514,19 @@ func _drop_held() -> void:
 func cancel_confirm() -> void:
 	_confirm.visible = false
 	_confirm_ref = null
+	_confirm_piece = null
 	_sync_pin()
 
 ## 这个界面要不要钉在最前面(UiWindow.pin): 手里拿着物品(铺满屏幕的背板要接"点到窗口外面", 得在所有窗口上面)、
 ## 或者丢弃确认框、白装镶嵌开着的时候要。都没有了就解开
 func _sync_pin() -> void:
-	UiWindow.pin(UiWindow.find("inventory"), _hand != null or _confirm.visible or _socket_panel.visible)
+	UiWindow.pin(UiWindow.find("inventory"), _hand != null or _confirm.visible or _panel_open())
 
 func _confirm_drop() -> void:
 	var ref := _confirm_ref
+	var expected := _confirm_piece
 	cancel_confirm()
-	if ref != null:
+	if ref != null and inventory.stack_at(ref) == expected:
 		player.drop_from_inventory(ref)
 	_refresh()
 
@@ -413,6 +544,7 @@ func _activate(ref: Inventory.Ref) -> void:
 					inventory.equip_from(ref)
 				ItemDef.Type.CONSUMABLE:
 					if stack.def.effect.has("amplify"):
+						_target_book = stack
 						_targeting = ref   # 增幅书: 先选一件装备(快捷栏上按数字键用不了它)
 						_tooltip.visible = false
 						_write_hints()
@@ -440,14 +572,14 @@ func _quick_move(ref: Inventory.Ref) -> void:
 func _quick_slot_for(def: ItemDef) -> Inventory.Ref:
 	for i in Inventory.QUICK_SIZE:
 		var s := inventory.quick[i]
-		if s == null or (def.stacks_with(s.def) and s.count < def.max_stack):
+		if s == null or (def.stacks_with(s.def) and s.count < def.stack_limit()):
 			return Inventory.Ref.quick(i)
 	return null
 
-## 鼠标下面(pos, 界面坐标)的那个格子, 没有返回 null。锁着的格子不算(手里的东西拖到它上面松开 = 拖到了窗口外面以外的地方, 不放)
+## 鼠标下面(pos, 界面坐标)的那个格子, 没有返回 null。检索尾页的空白不指向真实物品
 func _slot_at(pos: Vector2) -> ItemSlot:
 	for view: ItemSlot in _slots.values():
-		if view.is_visible_in_tree() and not view.locked and view.get_global_rect().has_point(pos):
+		if view.is_visible_in_tree() and view.get_global_rect().has_point(pos):
 			return view
 	return null
 
@@ -457,10 +589,19 @@ func _refresh() -> void:
 	_socket_panel.sync()
 	if inventory == null:
 		return
-	if _hand != null and inventory.stack_at(_hand) == null:
-		_hand = null   # 来源格空了(比如那个物品被用掉了)
-	if _targeting != null and inventory.stack_at(_targeting) == null:
-		cancel_targeting()   # 增幅书不在那一格了(任务 84): 不选了
+	if _chest.visible:
+		_chest.sync()
+	if _filter.visible:
+		_filter.sync()
+	if _hand == null or inventory.stack_at(_hand) != _hand_piece:
+		_hand = null
+		_hand_piece = null
+	if _targeting != null and inventory.stack_at(_targeting) != _target_book:
+		cancel_targeting()
+	if _confirm_ref != null and inventory.stack_at(_confirm_ref) != _confirm_piece:
+		cancel_confirm()
+	_update_actions()
+	_map_page()
 	# 手里拿着物品时铺满屏幕的那一层才接鼠标(扔手里的物品); 没拿着就不挡下面的界面。增幅书选装备的时候也要接(点到外面 = 不选了)
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP if (_hand != null or _targeting != null) else Control.MOUSE_FILTER_IGNORE
 	_sync_pin()
@@ -468,9 +609,8 @@ func _refresh() -> void:
 	for key in _slots:
 		var view: ItemSlot = _slots[key]
 		var ref: Inventory.Ref = view.get_meta("ref")
-		# 物品栏里还没扩充到的行锁着(见 Inventory.open_rows): 画成锁着的, 格子里也读不出东西
-		view.locked = ref.container == Inventory.Ref.BAG and ref.index >= inventory.open_rows * Inventory.TAB_GRID.x
 		view.stack = inventory.stack_at(ref)
+		view.reason = player.loot_filter.reason(view.stack, player.class_id) if ref.container == Inventory.Ref.BAG else ""
 		view.held = _hand != null and _hand.key() == key
 		# 增幅书选装备(任务 84): 能打的格子描红框
 		view.targetable = book != null and view.stack != null and view.stack.def.type == ItemDef.Type.EQUIPMENT and GearDB.can_amplify(view.stack.def) \
@@ -484,12 +624,6 @@ func _refresh() -> void:
 	_held_view.position = _mouse - Vector2(SLOT, SLOT) * 0.5
 	_refresh_doll()
 	_gold_tag.amount = inventory.gold
-	if _space != null:
-		var free := inventory.open_rows * Inventory.TAB_GRID.x
-		for slot: ItemSlot in _bag_grid.get_children():
-			if slot.stack != null:
-				free -= 1
-		_space.text = "%s  %d / %d" % [I18n.t("Open slots"), free, inventory.open_rows * Inventory.TAB_GRID.x]
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 	elif _tooltip.visible and _external != null:
@@ -524,6 +658,7 @@ func retranslate() -> void:
 	for i in mini(_tab_buttons.size(), tabs.size()):
 		_tab_buttons[i].text = I18n.t(tabs[i]["name"])
 	_sort.text = I18n.t("Sort")
+	_browser_text()
 	_write_hints()
 	_confirm_title.text = I18n.t("Drop this item?")
 	_confirm_hint.text = _confirm_hint_text()
@@ -541,24 +676,75 @@ func retranslate() -> void:
 	_refresh()
 
 func _select_tab(i: int) -> void:
-	if i == _tab:
+	if i == _tab or (_tab >= 0 and _panel_open()):
 		return
 	_tab = i
+	_tab_buttons[i].set_pressed_no_signal(true)
+	_go_page(0)
+
+func _filtering() -> bool:
+	return _valuable.button_pressed or not _search.text.strip_edges().is_empty()
+
+func _set_query(value: String) -> void:
+	_query = value
+	if _search.text != value:
+		_search.text = value
+	_go_page(0)
+
+func _go_page(index: int) -> void:
+	if _panel_open():
+		return
+	_page = maxi(0, index)
 	_hovered = null
 	_tooltip.visible = false
-	# 上一页的格子不要了
-	for view in _bag_grid.get_children():
-		_slots.erase((view as ItemSlot).get_meta("ref").key())
-		_bag_grid.remove_child(view)
-		view.queue_free()
-	var tab: String = ItemDB.tabs()[i]["id"]
-	for index in Inventory.TAB_GRID.x * Inventory.TAB_GRID.y:
-		_bag_grid.add_child(_make_slot(Inventory.Ref.bag(tab, index)))
-	_tab_buttons[i].set_pressed_no_signal(true)
 	_refresh()
 
+func _map_page() -> void:
+	var tab: String = ItemDB.tabs()[_tab].id
+	var filtered := _filtering()
+	_matches.clear()
+	if filtered:
+		_matches = _index.find(inventory, tab, _search.text, player.class_id, _valuable.button_pressed, player.loot_filter)
+	var count := _matches.size() if filtered else inventory.cell_count(tab)
+	_pages = maxi(1, ceili(float(count) / Inventory.PAGE_SIZE))
+	_page = mini(_page, _pages - 1)
+	# 先删除旧下标，再登记新下标。筛选后两组位置常有重叠。
+	for view in _views:
+		_slots.erase((view.get_meta("ref") as Inventory.Ref).key())
+	var free := 0
+	for i in _views.size():
+		var view := _views[i]
+		var pos := _page * Inventory.PAGE_SIZE + i
+		var real := -1 if pos >= count else (_matches[pos] if filtered else pos)
+		var ref := Inventory.Ref.bag(tab, real)
+		view.set_meta("ref", ref)
+		if real >= 0:
+			_slots[ref.key()] = view
+			if inventory.stack_at(ref) == null:
+				free += 1
+		else:
+			# 检索结果后没有实际下标的空格只用于保持网格形状。
+			view.stack = null
+			view.held = false
+			view.targetable = false
+			view.reason = ""
+	_first.disabled = _page == 0
+	_prev.disabled = _first.disabled
+	_next.disabled = _page + 1 >= _pages
+	_last.disabled = _next.disabled
+	_page_label.text = "%d / %d" % [_page + 1, _pages]
+	_page_label.tooltip_text = _page_label.text
+	if _space != null:
+		_space.text = I18n.f("Free on page  %d", [free])
+		if filtered:
+			_space.text = I18n.f("Matches  %d", [count]) if count > 0 else I18n.t("No matches")
+
 func _on_sort() -> void:
+	if _hand != null or _targeting != null or _panel_open():
+		return
+	_page = 0
 	inventory.sort_tab(ItemDB.tabs()[_tab]["id"])
+	_refresh()
 
 ## 窗口最下面两行操作提示(已翻译): 平时是"右键: 穿上 / 使用""Shift + 左键: 快速移动"; 增幅书选装备的时候(任务 84)换成怎么选 / 怎么取消。
 ## 换过去之后窗口不要跟着变窄(最下面这一行撑着窗口的宽, 一变格子就横着跳): 选装备的两行各至少占平时那一行的地方(按这一刻的字体量平时那两行, 见 _default_hint_width)
@@ -582,7 +768,7 @@ func _default_hint_width(i: int) -> float:
 
 # ---------------------------------------------------------------- 提示框
 func _on_slot_hover(view: ItemSlot, over: bool) -> void:
-	if _socket_panel.visible:
+	if _panel_open() or _confirm.visible:
 		return
 	if over:
 		_show_tooltip(view)
@@ -590,16 +776,13 @@ func _on_slot_hover(view: ItemSlot, over: bool) -> void:
 		_tooltip.visible = false
 		_hovered = null
 
-## 鼠标停在 view 上: 显示这一格的说明。锁着的格子写怎么开; 空的装备格显示部位名, 其它空格不显示
+## 鼠标停在 view 上: 显示这一格的说明。空的装备格显示部位名，其他空格不显示。
 func _show_tooltip(view: ItemSlot) -> void:
 	_hovered = view
 	_tt_layer.layer = 10
 	_external = null
 	var ref: Inventory.Ref = view.get_meta("ref")
 	var stack := view.stack
-	if view.locked:
-		_fill_locked()
-		return
 	if stack == null and ref.container != Inventory.Ref.EQUIP:
 		_tooltip.visible = false
 		return
@@ -629,25 +812,6 @@ func hide_item_tooltip() -> void:
 		_external = null
 		_tooltip.visible = false
 
-## 锁着的格子的提示框: 写着怎么开
-func _fill_locked() -> void:
-	if _comparison != null:
-		_comparison.hide()
-		_compare_icon.hide()
-		_tt_hint.hide()
-		_tt_price.hide()
-	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.3, 0.32, 0.4, 0.8)))
-	_tt_name.text = I18n.t("Locked")
-	_tt_name.add_theme_color_override("font_color", Color(0.62, 0.66, 0.76))
-	_tt_kind.text = I18n.t("Use a Bag Expansion Ticket to open this row")
-	for widget in [_tt_stats, _tt_affix, _tt_enhance, _tt_durability, _tt_set, _tt_effect, _tt_cooldown, _tt_req, _tt_desc, _tt_extra]:
-		(widget as Control).visible = false
-	_tt_hint.text = ""
-	_tt_price.text = ""
-	_tooltip.visible = true
-	_tooltip.reset_size()
-	_place_tooltip()
-
 ## 提示框的内容。def == null 时是一个空的装备格: slot 是部位, 显示部位名; hint / price 是最下面两行;
 ## stack = 这一格(名字前面带强化等级、耐久是它的; 不传 = 新的), extra = 说明下面的几行额外的话(见 show_item_tooltip)
 func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stack: ItemStack = null, extra: PackedStringArray = PackedStringArray()) -> void:
@@ -669,6 +833,14 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		_tt_kind.text = "%s · %s" % [I18n.t(ItemDB.rarity_name(def.rarity)), _kind_of(def)]
 		if quality > 0:
 			_tt_kind.text += " · " + I18n.f("Base quality %d%%", [quality])
+	_tt_mark.text = ""
+	if stack != null and _hovered != null:
+		if stack.count > 1:
+			# I18n.num 接受 float，不能精确表示很大的 64 位整数。
+			_tt_mark.text = I18n.f("Quantity  %s", [str(stack.count)])
+		elif not _hovered.reason.is_empty():
+			_tt_mark.text = I18n.f("Marked  ·  %s", [_hovered.reason])
+	_tt_mark.visible = not _tt_mark.text.is_empty()
 	_tt_name.add_theme_color_override("font_color", tint)
 	_tt_stats.visible = def != null and (not def.stats.is_empty() or not def.shields.is_empty() or not def.attack_elements.is_empty())
 	if _tt_stats.visible and (_tt_def != def or _tt_quality != quality):
@@ -1006,6 +1178,8 @@ func _too_high(def: ItemDef) -> bool:
 func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 	if def == null:
 		return ""
+	if def.effect.has("expand"):
+		return I18n.t("Your bag expands automatically.")
 	var use := ""
 	if ref.container == Inventory.Ref.EQUIP:
 		use = I18n.t("Right-click to take off")
@@ -1209,7 +1383,10 @@ func _attribute_key() -> String:
 func _build_doll() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
-	_title = UiKit.label(I18n.t("EQUIPMENT"), UiKit.KEY, 18, box)
+	var tools := _tools(box)
+	_title = UiKit.label(I18n.t("EQUIPMENT"), UiKit.KEY, 18, tools)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_add_actions(tools)
 	_title.mouse_filter = Control.MOUSE_FILTER_STOP   # 标题是把窗口拖走的把手: 接鼠标
 	var grid := HBoxContainer.new()
 	grid.add_theme_constant_override("separation", int(GAP))
@@ -1258,67 +1435,139 @@ func _slot_row(ids: Array) -> HBoxContainer:
 		row.add_child(_make_slot(Inventory.Ref.equip(id), ItemDB.slot_name(id)))
 	return row
 
-## 物品栏那一列: 分页按钮 / 6 x 4 的格子 / 整理按钮和两行操作提示
+## 开发版和正式版共用搜索、翻页及两处入口；开发版将两处入口放到左栏标题旁。
+func _tools(parent: Container) -> HBoxContainer:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 4)
+	parent.add_child(bar)
+	return bar
+
+func _tool(bar: Container, text: String, action: Callable, tab := false) -> Button:
+	var b := UiKit.button(text)
+	if not Game.dev_mode:
+		WardrobeTrim.button(b, tab)
+	b.add_theme_font_size_override("font_size", 12 if Game.dev_mode else 13)
+	for key in ["normal", "pressed", "hover", "hover_pressed", "disabled"]:
+		var skin := b.get_theme_stylebox(key).duplicate() as StyleBox
+		skin.content_margin_left = 5
+		skin.content_margin_right = 5
+		skin.content_margin_top = 2
+		skin.content_margin_bottom = 2
+		b.add_theme_stylebox_override(key, skin)
+	b.custom_minimum_size = Vector2(24, 24 if Game.dev_mode else 27)
+	b.pressed.connect(action)
+	bar.add_child(b)
+	return b
+
+func _add_actions(bar: HBoxContainer) -> void:
+	_chest_button = _tool(bar, "", _open_panel.bind(true))
+	_filter_button = _tool(bar, "", _open_panel.bind(false))
+	if not Game.dev_mode:
+		_chest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_filter_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func _browser_text() -> void:
+	_search.placeholder_text = I18n.t("Search this category")
+	_valuable.text = I18n.t("Only marked")
+	_chest_button.text = I18n.t("Shared chest")
+	_chest_button.tooltip_text = I18n.t("Available in town")
+	_filter_button.text = I18n.t("Loot filter")
+	_first.tooltip_text = I18n.t("First page")
+	_prev.tooltip_text = I18n.t("Previous page")
+	_next.tooltip_text = I18n.t("Next page")
+	_last.tooltip_text = I18n.t("Last page")
+
+func _add_pager(bar: HBoxContainer) -> void:
+	_first = _tool(bar, "«", _go_page.bind(0))
+	_prev = _tool(bar, "‹", func() -> void: _go_page(_page - 1))
+	_page_label = UiKit.label("", WardrobeTrim.LIGHT, 13, bar)
+	_page_label.custom_minimum_size.x = 56
+	_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_page_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if not Game.dev_mode:
+		_page_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_next = _tool(bar, "›", func() -> void: _go_page(_page + 1))
+	_last = _tool(bar, "»", func() -> void: _go_page(_pages - 1))
+
 func _build_bag() -> VBoxContainer:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 4 if Game.dev_mode else 6)
 	if not Game.dev_mode:
-		var header := HBoxContainer.new()
+		var header := _tools(box)
 		header.custom_minimum_size.y = 30
-		header.add_theme_constant_override("separation", 7)
-		box.add_child(header)
 		header.add_child(WardrobeTrim.badge_box("_bag"))
 		_bag_heading = UiKit.label(I18n.t("Inventory"), WardrobeTrim.LIGHT, 18, header)
 		_bag_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_space = UiKit.label("", WardrobeTrim.MUTED, 13, header)
-		box.add_theme_constant_override("separation", 10)
+	var head := _tools(box)
 	var group := ButtonGroup.new()
 	for i in ItemDB.tabs().size():
-		var b := UiKit.button(I18n.t(ItemDB.tabs()[i]["name"]))
-		if not Game.dev_mode:
-			WardrobeTrim.button(b, true)
+		var b := _tool(head, I18n.t(ItemDB.tabs()[i].name), _select_tab.bind(i), true)
 		b.toggle_mode = true
 		b.button_group = group
-		b.pressed.connect(_select_tab.bind(i))
-		head.add_child(b)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_tab_buttons.append(b)
-	box.add_child(head)
+	var query := _tools(box)
+	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search.clear_button_enabled = true
+	_search.max_length = 96
+	_search.expand_to_text_length = false
+	_search.add_theme_font_size_override("font_size", 13)
+	for key in ["normal", "focus"]:
+		var field := StyleBoxFlat.new()
+		field.bg_color = Color("171522")
+		field.set_corner_radius_all(4)
+		field.set_border_width_all(1)
+		field.border_color = WardrobeTrim.GOLD if key == "focus" else WardrobeTrim.EDGE
+		field.content_margin_left = 7
+		field.content_margin_right = 7
+		_search.add_theme_stylebox_override(key, field)
+	_search.text_changed.connect(_set_query)
+	_search.text_submitted.connect(func(_value: String) -> void: _search.release_focus())
+	query.add_child(_search)
+	_valuable = _tool(head if Game.dev_mode else query, "", _go_page.bind(0), true)
+	_valuable.toggle_mode = true
+	if Game.dev_mode:
+		_add_pager(query)
 	_bag_grid = GridContainer.new()
 	_bag_grid.columns = Inventory.TAB_GRID.x
 	_bag_grid.add_theme_constant_override("h_separation", int(GAP))
 	_bag_grid.add_theme_constant_override("v_separation", int(GAP))
 	box.add_child(_bag_grid)
-	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 10)
-	if not Game.dev_mode:
-		var line := HSeparator.new()
-		box.add_child(line)
-	_sort = UiKit.button(I18n.t("Sort"))
-	if not Game.dev_mode:
-		WardrobeTrim.button(_sort)
-	_sort.pressed.connect(_on_sort)
-	foot.add_child(_sort)
+	for i in Inventory.PAGE_SIZE:
+		var view := _make_slot(Inventory.Ref.bag(ItemDB.tabs()[0].id, i))
+		_views.append(view)
+		_bag_grid.add_child(view)
+	var foot := _tools(box)
+	if Game.dev_mode:
+		foot.add_theme_constant_override("separation", 10)
+		_sort = UiKit.button(I18n.t("Sort"))
+		_sort.pressed.connect(_on_sort)
+		foot.add_child(_sort)
+	else:
+		_add_pager(foot)
+		_sort = _tool(foot, I18n.t("Sort"), _on_sort)
+		_sort.custom_minimum_size.x = 78
+		foot = _tools(box)
+		_add_actions(foot)
 	var hints := VBoxContainer.new()
 	hints.add_theme_constant_override("separation", 0)
 	_hints.append(UiKit.label(I18n.t("Right-click: equip / use"), UiKit.HINT, 12, hints))
 	_hints.append(UiKit.label(I18n.t("Shift + click: quick move"), UiKit.HINT, 12, hints))
 	if Game.dev_mode:
 		foot.add_child(hints)
-	# 身上带着的金币(和 DNF 一样写在物品栏窗口的最下面一行), 靠右; 定宽的一块, 数再长也不把窗口撑宽
-	var spring := Control.new()
-	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(spring)
-	_gold_tag = GoldTag.new()
-	foot.add_child(_gold_tag)
-	box.add_child(foot)
-	if not Game.dev_mode:
-		_sort.custom_minimum_size.x = 88
+		var spring := Control.new()
+		spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		foot.add_child(spring)
+	else:
 		for hint in _hints:
 			hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			hint.add_theme_color_override("font_color", WardrobeTrim.MUTED)
 		box.add_child(hints)
+	_gold_tag = GoldTag.new()
+	foot.add_child(_gold_tag)
+	_browser_text()
 	_select_tab(0)
 	return box
 
@@ -1367,6 +1616,7 @@ func _build_tooltip() -> void:
 		intro.add_child(heading)
 	_tt_name = UiKit.label("", UiKit.TEXT, 16, heading)
 	_tt_kind = UiKit.label("", UiKit.HINT, 13, heading)
+	_tt_mark = UiKit.label("", WardrobeTrim.LIGHT, 13, heading)
 	_tt_stats = GridContainer.new()
 	_tt_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tt_stats.columns = 2

@@ -171,13 +171,13 @@ static func _clear(box: Container) -> void:
 		child.queue_free()
 
 ## 金币、耐久、背包或语言变化后重建列表。按对象身份跟随实物，不能把旧搭配套在换入同格的另一件上。
-func refresh(inv: Inventory) -> void:
+func refresh(inv: Inventory, visible_refs: Variant = null) -> void:
 	_inv = inv
 	_clear(_list)
 	pieces.clear()
 	var first: Inventory.Ref
 	var found: Inventory.Ref
-	for pos in inv.equipment_refs():
+	for pos: Inventory.Ref in (inv.equipment_refs() if visible_refs == null else visible_refs):
 		var stack := inv.stack_at(pos)
 		if not ImprintDB.is_trophy(stack):
 			continue

@@ -98,6 +98,7 @@ static var _variation := VariableAffixes.new()
 static var _epic_pairs := {}
 static var _affix_count: Dictionary = {}
 static var _affix_pool: Array[Dictionary] = []
+static var _affix_by_id := {}
 static var _affix_repeat := false
 static var _affix_gold: Dictionary = {}
 static var _affix_materials: Array[Dictionary] = []
@@ -146,6 +147,7 @@ static func _reset() -> void:
 	_epic_pairs.clear()
 	_affix_count.clear()
 	_affix_pool.clear()
+	_affix_by_id.clear()
 	_affix_repeat = false
 	_affix_gold.clear()
 	_affix_materials.clear()
@@ -221,6 +223,8 @@ static func _parse(data: Dictionary) -> void:
 	_parse_disassemble(dis)
 	# 随机词条
 	_parse_affix(data.get("affix", {}))
+	for entry in _affix_pool:
+		_affix_by_id[entry.id] = entry
 
 ## 一套强化 / 增幅的表(文件头的 enhance / amplify): levels / stats / cost / ticket。raw 不是对象时记一条错误, 这一套是空的(什么都不能强化)
 static func _parse_forge(raw, kind: int) -> void:
@@ -944,10 +948,7 @@ static func affix_caption(line: Dictionary, def: ItemDef, job := "", legacy := f
 ## 词条 id 在池子里的那一条({id, stat, min, max, per_level, weight, slots, rarities}); 没有返回空字典
 static func affix_entry(id: String) -> Dictionary:
 	ensure_loaded()
-	for e in _affix_pool:
-		if str(e["id"]) == id:
-			return e
-	return {}
+	return _affix_by_id.get(id,{})
 
 ## def 这一件能抽到的词条: 池子里部位、稀有度都对得上的那几条, 按配置里的顺序。不是装备的是空的
 static func affix_pool_for(def: ItemDef) -> Array[Dictionary]:

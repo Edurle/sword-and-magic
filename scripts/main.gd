@@ -96,6 +96,7 @@ func _ready() -> void:
 	overlay.game = game
 	hud.battle = battle
 	hud.bind_game(game)
+	items.game = game
 	items.player = game.player
 	skills_ui.game = game
 	skills_ui.player = game.player

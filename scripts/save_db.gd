@@ -1,12 +1,13 @@
 class_name SaveDB
 extends RefCounted
 ## 存档文件(和 DNF 一样, 人物的进度一直在: 关了游戏再开还接着上次玩。DNF 是记在服务器上, 这里是 user:// 下的一个文件)。
+## v20 可选 player.loot_filter。共享仓库存入同目录独立文件，读写角色前先恢复跨文件交易。
 ## 一个角色一份 JSON: <dir>/character_<角色栏>.json。这里只管文件和格式(读、写、删、校验);
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
 ##   装备另存 sockets（孔序）或 epic_roll（本体印记数值），legacy_roll 标记升级时保留的旧版词条。
-##   {"version": 19, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 20, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -27,7 +28,7 @@ extends RefCounted
 ##                             "equipped": {部位 id: {"id", "count", "quality"?, "plus"?, "durability"?, "amplify"?, "affixes"?}},
 ##                             "quick": [null | {"id", "count"}],
 ##                             "buyback": {商店 id: [{"id", "count", "total", "quality"?, "plus"?, "durability"?, "amplify"?, "affixes"?}]},
-##                             "expanded": 物品栏每一页开着几行}},                  # 版本 2 加的
+##                             }},
 ##               "quests": {"active": {任务 id: {"since": [每个目标接的时候它看的计数是多少], "tracked": 追踪没}},
 ##                          "done": {任务 id: 完成过几次}, "day": {任务 id: 每日任务最近一次完成是在哪个重置日},
 ##                          "counters": {计数的键(QuestGoal.key): 一共多少次}, "achieved": [达成了的成就的 id]}},   # 版本 4 加的(见 QuestLog)
@@ -66,7 +67,8 @@ extends RefCounted
 ## 版本 17 角色物品栏可选 words（符文之语发现顺序），不直接保存加成。
 ## 版本 18 白装封孔时可选 socket_capacity，只记录未使用的末端空孔在内的总孔数。
 ## 版本 19 物品栏可选 etchings，按顺序保存角色尚未使用的紫装秘纹。
-const VERSION := 19
+## 版本 20 各类背包按需分页。大于 JSON 安全整数的物品数量存为十进制字符串。
+const VERSION := 20
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -84,11 +86,15 @@ static func path() -> String:
 	return "%s/character_%s.json" % [dir, slot]
 
 static func exists() -> bool:
+	SharedChest.recover()
 	return FileAccess.file_exists(path())
 
 ## 读一份存档并校验(sanitize)。没有文件 / 读不了 / 整份坏了返回 {}, 后两种记进 errors
 static func read() -> Dictionary:
 	errors = PackedStringArray()
+	if not SharedChest.recover():
+		_fail("待恢复的共享仓库交易不可用")
+		return {}
 	var p := path()
 	if not FileAccess.file_exists(p):
 		return {}
@@ -134,6 +140,8 @@ static func summary_at(slot_id: String) -> Dictionary:
 
 ## 把 data 写成存档(先写临时文件再改名)。返回写没写成
 static func write(data: Dictionary) -> bool:
+	if not SharedChest.recover():
+		return false
 	DirAccess.make_dir_recursive_absolute(dir)
 	var tmp := path() + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
@@ -151,6 +159,8 @@ static func write(data: Dictionary) -> bool:
 
 ## 删掉存档(连写了一半的临时文件一起)。没有就什么都不做
 static func erase() -> void:
+	if not SharedChest.recover():
+		return
 	for p in [path(), path() + ".tmp"]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(p)
@@ -207,6 +217,10 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	var stars := StarBook.sanitize(player.get("stars",{}),level,out.player["class"],errors)
 	if not stars.is_empty():
 		out.player["stars"] = stars
+	if version >= 20 and player.has("loot_filter"):
+		var filter := LootFilter.sanitize(player.loot_filter,errors)
+		if not filter.is_empty():
+			out.player.loot_filter = filter
 	var kits := BattleKits.sanitize(player.get("kits",{}),out.player["class"],errors)
 	if not kits.is_empty():
 		out.player["kits"] = kits
@@ -453,8 +467,7 @@ static func _counter_known(key: String) -> bool:
 			return QuestDef.kind_of(id) >= 0
 	return false
 
-## 物品栏的那一段: 金币、每一页、身上的装备、快捷栏、回购列表、物品栏开了几行。
-## 锁着的行上放了东西的挪到开着的空格里, 放不下的丢掉(见 _unlock)
+## 金币、全部背包页、装备、快捷栏与回购列表。按已有格数分配，不因旧版扩容进度截断。
 static func _inventory(src: Dictionary) -> Dictionary:
 	var book := {}
 	for id in _list(src.get("imprints", []), "刻印收录"):
@@ -476,26 +489,20 @@ static func _inventory(src: Dictionary) -> Dictionary:
 	var etchings := Inventory.parse_etchings(src.get("etchings", []), errors)
 	if not etchings.is_empty():
 		out.etchings = etchings
-	var first := ItemDB.open_rows()
-	var expanded := _whole(src.get("expanded", first), "物品栏开了几行", first, Inventory.TAB_GRID.y, first)
-	var open := expanded * Inventory.TAB_GRID.x
-	# 每一页: 多出来的格子丢掉, 少的补空格; 道具要属于这一页
+	# 每类独立扩页，旧档最后一行的真实物品也原位保留。
 	var bag_src: Dictionary = _block(src, "bag", "物品栏")
 	var bag := {}
 	for tab in ItemDB.tabs():
 		var page: String = tab["id"]
 		var list := _list(bag_src.get(page, []), "物品栏的 %s 页" % page)
 		var row: Array = []
-		for i in Inventory.TAB_GRID.x * Inventory.TAB_GRID.y:
+		for i in Inventory.page_cells(list.size()):
 			var stack = _stack(list[i] if i < list.size() else null, "物品栏 %s 页第 %d 格" % [page, i + 1], book)
 			if stack != null and ItemDB.tab_of(ItemDB.item(str(stack["id"]))) != page:
 				_fail("物品栏 %s 页第 %d 格的 '%s' 不属于这一页, 当成空格" % [page, i + 1, str(stack["id"])])
 				stack = null
 			row.append(stack)
-		_unlock(row, page, open)
 		bag[page] = row
-		if list.size() > row.size():
-			_fail("物品栏的 %s 页有 %d 格, 多出来的丢掉" % [page, list.size()])
 	for id in bag_src:
 		if not bag.has(id):
 			_fail("物品栏里不认识的页 '%s', 丢掉" % str(id))
@@ -543,18 +550,11 @@ static func _inventory(src: Dictionary) -> Dictionary:
 			if def == null:
 				_fail("回购列表里的道具('%s')不认识了, 丢掉" % [str(e.get("id", "")) if e is Dictionary else str(e)])
 				continue
-			var count := 1
-			if e.has("count"):
-				count = _whole(e["count"], "回购列表里 %s 的个数" % def.id, 1, def.max_stack, 1)
 			if not e.has("total"):
 				_fail("回购列表里 %s 没写卖得了多少(total), 丢掉" % def.id)
 				continue
 			var total := _whole(e["total"], "回购列表里 %s 卖得了多少" % def.id, 0, CAP, 0)
-			# 个数和价钱是上面算过的; _stack 只管把强化等级 / 耐久带上(个数不喂给它, 免得报两遍)
-			var bare: Dictionary = (e as Dictionary).duplicate()
-			bare.erase("count")
-			var entry: Dictionary = _stack(bare, "回购列表里 %s" % def.id, book)
-			entry["count"] = count
+			var entry: Dictionary = _stack(e, "回购列表里 %s" % def.id, book)
 			entry["total"] = total
 			kept.append(entry)
 		if list.size() > ShopDB.buyback_max():
@@ -562,29 +562,9 @@ static func _inventory(src: Dictionary) -> Dictionary:
 			kept = kept.slice(0, ShopDB.buyback_max())
 		back[str(shop_id)] = kept
 	out["buyback"] = back
-	out["expanded"] = expanded
 	if KitGear.clear_duplicates(out):
 		_fail("装备标识重复，清除歧义标识并保留装备")
 	return out
-
-## 物品栏的一页里, 锁着的行上放着的东西(存档写的时候开着这一行、读的时候配置里初始的行数变少了这种):
-## 挪到这一页开着的空格里; 这一页只收自己那一类东西, 放不下就丢掉。两种都报出来
-static func _unlock(row: Array, page: String, open: int) -> void:
-	for i in range(open, row.size()):
-		var stack = row[i]
-		if stack == null:
-			continue
-		var free := -1
-		for j in open:
-			if row[j] == null:
-				free = j
-				break
-		if free < 0:
-			_fail("物品栏 %s 页第 %d 格还锁着, 里面的东西放不下, 丢掉" % [page, i + 1])
-		else:
-			_fail("物品栏 %s 页第 %d 格还锁着, 里面的东西挪到第 %d 格" % [page, i + 1, free + 1])
-			row[free] = stack
-		row[i] = null
 
 ## 装备可带战斗方案引用的 uid（24 位小写十六进制），回购沿用同一校验。标识写坏只丢标识。
 ## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}(强化 / 磨损 / 红字不是默认值的装备再多 "plus" / "durability" / "amplify", 和 ItemStack.to_save 一个样)。
@@ -603,8 +583,11 @@ static func _stack(v, where: String, book: Dictionary = {}) -> Variant:
 		return null
 	var count := 1
 	if v.has("count"):
-		count = _whole(v["count"], "%s: %s 的个数" % [where, def.id], 1, def.max_stack, 1)
-	var out := {"id": def.id, "count": count}
+		count = ItemStack.decode_count(v["count"])
+		if count < 1 or count > def.stack_limit():
+			_fail("%s: %s 的个数无效，按 1 算" % [where, def.id])
+			count = 1
+	var out := {"id": def.id, "count": ItemStack.encode_count(count)}
 	if v.has("quality"):
 		if ItemStack.valid_quality(def, v["quality"]):
 			out["quality"] = int(v["quality"])

@@ -1,7 +1,7 @@
 class_name GroundLabels
 extends Node2D
 ## 同一场地所有掉落物共用一张名牌层。物品实图照常按纵深排序，文字在脚边避让，不改变落点、判定或拾取次序。
-## 先留出实物的位置，再依次给当前可捡、稀有装备、普通物品和金币排版。离开视口的不占位置。
+## 先留出实物的位置，再依次给当前可捡、关注装备、稀有装备、普通物品和金币排版。离开视口的不占位置。
 
 const INK := Color("171421")
 const SIZE := 16
@@ -12,9 +12,18 @@ var _drops: Array[GroundDrop] = []
 var _dirty := false
 var _view := Rect2()
 var _cards: Array[Dictionary] = []
+var _filter: LootFilter
+var _job := ""
+var _revision := -1
+
+func _viewer() -> Player:
+	var p := get_tree().get_first_node_in_group("player") as Player if is_inside_tree() else null
+	return p if p != null and p.get_parent() == get_parent() else null
 
 func watch(drop: GroundDrop) -> void:
 	_drops.append(drop)
+	if drop is GroundItem:
+		drop.filtered_out(_viewer())
 	drop.tree_exiting.connect(_unwatch.bind(drop), CONNECT_ONE_SHOT)
 	set_process(true)
 	refresh()
@@ -36,6 +45,12 @@ func _process(_delta: float) -> void:
 	if camera != null:
 		# 名牌位置跟随镜头，不因一次命中震动而上下跳行。
 		view = Rect2(camera.global_position - camera.view_half(), camera.view_half() * 2.0)
+	var p := _viewer()
+	if p != null and (_filter != p.loot_filter or _revision != p.loot_filter.revision or _job != p.class_id):
+		_filter = p.loot_filter
+		_revision = _filter.revision
+		_job = p.class_id
+		refresh()
 	if _dirty or view != _view:
 		layout(view)
 	if _drops.is_empty():
@@ -53,8 +68,9 @@ func layout(view: Rect2) -> void:
 	safe.end = end
 	var shared: Dictionary[Vector2, int] = {}
 	var taken: Array[Rect2] = []
+	var p := _viewer()
 	for drop in _drops:
-		if not drop.settled or drop.is_queued_for_deletion():
+		if drop.is_queued_for_deletion() or (drop is GroundItem and drop.filtered_out(p)) or not drop.settled:
 			continue
 		var icon := drop.picture_rect()
 		if not view.intersects(icon):
@@ -84,8 +100,10 @@ func layout(view: Rect2) -> void:
 			name = name.left(name.length() - 2) + "…"
 		card.text = name + suffix
 		card.badge = badge
-		var w := ceilf(_width(font, card.text, SIZE)) + extra + (badge + 23.0 if badge > 0 else 20.0)
-		var size := Vector2(w, 30.0 if card.focus else 24.0)
+		var reason: String = card.get("reason","")
+		var second := 0.0 if reason.is_empty() else minf(room,_width(font,reason,SIZE-2)+20)
+		var w := ceilf(maxf(second,_width(font, card.text, SIZE))) + extra + (badge + 23.0 if badge > 0 else 20.0)
+		var size := Vector2(w, 42.0 if second > 0 else (30.0 if card.focus else 24.0))
 		var rect := _slot(card.icon, size, safe, taken, card.above)
 		if card.focus and not rect.has_area():
 			# 极端拥堵时，宁可遮住其它实图也不丢当前拾取提示。
@@ -133,7 +151,8 @@ func _draw() -> void:
 			continue
 		box.position -= global_position
 		var tint: Color = card.tint
-		var edge := UiKit.KEY if card.focus else tint
+		var marked: bool = card.get("reason","") != ""
+		var edge := UiKit.KEY if card.focus or marked else tint
 		var a := box.position
 		var b := box.end
 		var rim := PackedVector2Array([a + Vector2(5, 0), Vector2(b.x - 5, a.y), Vector2(b.x, a.y + 5),
@@ -152,7 +171,12 @@ func _draw() -> void:
 			var size := GroundDrop.fit_size(thumb.get_size(), 18.0, true)
 			draw_texture_rect(thumb, Rect2(Vector2(x + 9, box.get_center().y) - size * 0.5, size), false)
 			x += 22.0
-		_write(font, Rect2(Vector2(x, a.y), Vector2(b.x - x - 9.0, box.size.y)), card.text, SIZE, tint.lightened(0.12))
+		var room := b.x - x - 9.0
+		_write(font, Rect2(x,a.y,room,22 if marked else box.size.y), card.text, SIZE, tint.lightened(0.12))
+		if marked:
+			var dx := maxf(6.0, (room - _width(font,card.reason,SIZE-2) - 16.0)*0.5 + 5.0)
+			UiKit.draw_compass(self,Vector2(x+dx,a.y+30),5.5,UiKit.KEY)
+			_write(font,Rect2(x+16,a.y+20,room-16,19),card.reason,SIZE-2,UiKit.KEY)
 
 func _write(font: Font, box: Rect2, text: String, size: int, color: Color) -> void:
 	var baseline := box.position.y + (box.size.y - font.get_height(size)) * 0.5 + font.get_ascent(size)

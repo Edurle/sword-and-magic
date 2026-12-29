@@ -52,12 +52,15 @@ var wear := ""
 var effect: Dictionary = {}
 ## 用过之后多久才能再用(秒)
 var cooldown := 0.0
-## 一格最多放几个
+## 旧表的堆叠标记。填 1 为不可堆叠，大于 1 的物品可以合堆。
 var max_stack := 1
 var desc := ""
 ## 定价: 商店按它卖(商店的货可以自己写价), 卖给商店得 定价 x sell_ratio(见 ShopDB); 0 = 商店不收
 var price := 0
 
+func stack_limit() -> int:
+	return ItemStack.MAX_COUNT if max_stack > 1 and type != Type.EQUIPMENT else 1
+
 ## 能不能和另一个格子里的物品堆在一格
 func stacks_with(other: ItemDef) -> bool:
-	return other != null and other.id == id and max_stack > 1
+	return other != null and other.id == id and stack_limit() > 1

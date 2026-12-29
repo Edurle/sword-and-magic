@@ -2,10 +2,12 @@ class_name ItemStack
 extends RefCounted
 ## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(基础品质 / 强化等级 / 耐久 / 红字 / 词条 / 刻印 / 镶孔 / 史诗印记数值)。
 ## 战斗方案只引用装备的 uid。首次存入方案才分配，换装、强化、卖出回购、读档都保留同一标识。
-## 装备的数量永远是 1(一件一格, 实例数据才有地方放), 消耗品 / 材料可以堆到 max_stack。
+## 装备的数量永远是 1(一件一格, 实例数据才有地方放), 可堆叠物品按 64 位整数记数。
 ## 新建的一格用原值，没强化、满耐久、没有红字、没有随机词条。掷品质 / 强化 / 磨损 / 打红字 / 掷词条改的是这一格
 ## (规则在 Inventory / DropDB), 它离开物品栏(扔在地上、卖进回购列表)再回来数据还在; 存档里不是默认值的才写出来(见 to_save / from_save)
 
+const MAX_COUNT := 9223372036854775807
+const SAFE_COUNT := 9007199254740991
 const QUALITY_MIN := 90
 const QUALITY_MAX := 110
 const QUALITY_STATS := ["atk", "matk", "def", "mdef", "hp", "mp", "str", "int", "vit", "spi"]
@@ -176,10 +178,29 @@ func locked_affixes() -> int:
 			n += 1
 	return n
 
+## JSON 数字读回来是浮点数。超出安全区间的数量使用十进制字符串无损传递。
+static func encode_count(n: int) -> Variant:
+	if n > SAFE_COUNT:
+		return str(n)
+	return n
+
+## 返回 0 表示非法。先判位数和字面值再转换，防止超长数字变成满堆。
+static func decode_count(raw: Variant) -> int:
+	if raw is String:
+		var value: String = raw
+		if value.is_empty() or value.length() > 19 or value[0] not in "123456789" or not value.is_valid_int():
+			return 0
+		if value.length() == 19 and value > str(MAX_COUNT):
+			return 0
+		return value.to_int()
+	if raw is float and raw > SAFE_COUNT:
+		return 0
+	return int(raw) if ItemDB.whole_number(raw, 1) else 0
+
 ## 存档 / 回购列表里的一格: {"id", "count"}, 强化过 / 磨损过 / 打了红字的再带上 "plus" / "durability" / "amplify";
 ## 掷过品质的多一项 "quality"。带随机词条的多一项 "affixes": [{"id", "value"}], 锁着的那一条再多 "locked": true
 func to_save() -> Dictionary:
-	var out := {"id": def.id, "count": count}
+	var out := {"id": def.id, "count": encode_count(count)}
 	if valid_quality(def, quality):
 		out["quality"] = quality
 	if not sockets.is_empty():
@@ -214,7 +235,7 @@ func to_save() -> Dictionary:
 
 ## 从存档的一格拼回来(SaveDB 已经校验过): 不是默认值的才写出来, 没写的就是默认
 static func from_save(data: Dictionary) -> ItemStack:
-	var s := ItemStack.new(ItemDB.item(str(data.get("id", ""))), int(data.get("count", 1)))
+	var s := ItemStack.new(ItemDB.item(str(data.get("id", ""))), maxi(1, decode_count(data.get("count", 1))))
 	if s.def != null and s.def.type == ItemDef.Type.EQUIPMENT and valid_uid(data.get("uid")):
 		s.uid = data["uid"]
 	if valid_quality(s.def, data.get("quality")):

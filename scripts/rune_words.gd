@@ -169,13 +169,12 @@ static func shortage(inv: Inventory, piece: ItemStack, id: String) -> Dictionary
 		return lack
 	var target := order(id)
 	for key: String in target:
-		var due := target.count(key) - piece.sockets.count(key) - inv.count_of(key)
+		var due := maxi(0, target.count(key) - piece.sockets.count(key)) - inv.count_of(key)
 		if due > 0:
 			lack[key] = due
 	return lack
 
-## 同种材料先在装备内部移位。其余按最小堆先用，尽量为退还材料腾出格子。
-## 在真正扣除前检查整页能否接收所有退料，失败和预览都不写回。
+## 装备中已有的材料先移位。差额优先用掉小堆，退料由背包自动扩页。
 static func _plan(inv: Inventory, ref: Inventory.Ref, piece: ItemStack, id: String) -> Dictionary:
 	if inv == null or not WhiteSockets.can_open(piece) or inv.stack_at(ref) != piece:
 		return {"error":I18n.t("Select a socket on common gear.")}
@@ -190,27 +189,19 @@ static func _plan(inv: Inventory, ref: Inventory.Ref, piece: ItemStack, id: Stri
 		return {"error":I18n.t("Already inscribed.")}
 	var tab := ItemDB.TYPE_IDS[ItemDef.Type.MATERIAL]
 	var row: Array[ItemStack] = inv.bag[tab]
-	var free := 0
-	var room := {}
 	var stacks := {}
-	for i in inv._capacity():
+	for i in row.size():
 		var s := row[i]
-		if s == null:
-			free += 1
-		else:
-			var key := s.def.id
-			room[key] = int(room.get(key,0)) + s.def.max_stack - s.count
-			if not stacks.has(key):
-				stacks[key] = []
-			stacks[key].append(i)
+		if s != null:
+			if not stacks.has(s.def.id):
+				stacks[s.def.id] = []
+			stacks[s.def.id].append(i)
 	var take := {}
 	var give := {}
 	for key: String in WhiteSockets.materials():
 		var need := target.count(key) - piece.sockets.count(key)
 		if need < 0:
 			give[key] = -need
-			var overflow := maxi(0,-need - int(room.get(key,0)))
-			free -= ceili(float(overflow) / ItemDB.item(key).max_stack)
 		elif need > 0:
 			var slots: Array = stacks.get(key,[])
 			slots.sort_custom(func(a: int, b: int) -> bool: return row[a].count < row[b].count)
@@ -218,14 +209,10 @@ static func _plan(inv: Inventory, ref: Inventory.Ref, piece: ItemStack, id: Stri
 				var n := mini(need,row[index].count)
 				take[index] = n
 				need -= n
-				if n == row[index].count:
-					free += 1
 				if need == 0:
 					break
 			if need > 0:
 				return {"error":I18n.t("Missing materials.")}
-	if free < 0:
-		return {"error":I18n.t("Make room for all recovered materials.")}
 	return {"target":target,"take":take,"give":give}
 
 static func problem(inv: Inventory, ref: Inventory.Ref, piece: ItemStack, id: String) -> String:

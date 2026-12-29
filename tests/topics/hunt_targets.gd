@@ -118,8 +118,8 @@ func _test_hunt_exchange() -> void:
 	var dis := inv.disassemble(_ref_of(inv, id))
 	_check(dis.got.get(HuntDB.SEAL) == 1 and inv.count_of(HuntDB.SEAL) == 3 and inv.count_of(id) == 0, "HUNT EXCHANGE: salvage refunds a single seal with the regular yield")
 	inv.add(seal, 3)
-	inv.add(ItemDB.item("iron_sword"), inv.room_for(ItemDB.item(id)))
-	_check(not inv.redeem_hunt(game, room, id) and inv.count_of(HuntDB.SEAL) == 6 and inv.count_of(id) == 0, "HUNT EXCHANGE: a full bag does not burn seals")
+	inv.add(ItemDB.item("iron_sword"), Inventory.PAGE_SIZE)
+	_check(inv.redeem_hunt(game, room, id) and inv.count_of(HuntDB.SEAL) == 0 and inv.count_of(id) == 1, "HUNT EXCHANGE: a second page accepts gear and spends the exact seals")
 	await _drop(main)
 	main = await _spawn()
 	game = _game(main)
@@ -273,7 +273,7 @@ func _test_hunt_claim() -> void:
 	_check(results.is_open() and not results._pick_all.disabled and actual in pending and coins in pending and own not in pending
 		and game.run.loot_count("war_echo") == 0, "HUNT CLAIM: show actual drops separate from already received items, exclude player discards")
 	var sword := ItemDB.item("iron_sword")
-	inv.add(sword, inv.room_for(sword) - 1)
+	inv.add(sword, Inventory.PAGE_SIZE - 1)
 	var gold := inv.gold
 	var amount := 0
 	for drop in pending:
@@ -281,16 +281,16 @@ func _test_hunt_claim() -> void:
 			amount += drop.amount
 	await _mouse_click(results._pick_all.get_global_rect().get_center())
 	await _step(3)
-	_check(inv.stack_at(_ref_of(inv, "war_echo")) == reward and game.run.loot_count("war_echo") == 1 and game.run.loot_count("bell_axe") == 0
-		and game.run.loot_count("hunt_seal") == 1 and inv.gold == gold + amount, "HUNT CLAIM: one free slot takes the exact hunt reward first and credits all remaining currency")
-	_check(results._left_behind and not game.boss_spoils().is_empty() and is_instance_valid(own) and own in room.ground_items() and inv.count_of("sky_wine") == 0,
-		"HUNT CLAIM: partial claim leaves excess loot on the floor without touching discarded food")
+	_check(inv.stack_at(_ref_of(inv, "war_echo")) == reward and game.run.loot_count("war_echo") == 1 and game.run.loot_count("bell_axe") == 1
+		and game.run.loot_count("hunt_seal") == 1 and inv.gold == gold + amount, "HUNT CLAIM: all rewards cross the page boundary and credit all currency")
+	_check(not results._left_behind and game.boss_spoils().is_empty() and is_instance_valid(own) and own in room.ground_items() and inv.count_of("sky_wine") == 0,
+		"HUNT CLAIM: complete claim leaves only the player discard on the floor")
 	inv.take_items("iron_sword", inv.count_of("iron_sword"))
 	await _mouse_click(results._pick_all.get_global_rect().get_center())
 	game.collect_boss_spoils()
 	await _step(2)
 	_check(results._pick_all.disabled and game.boss_spoils().is_empty() and game.run.loot_count("bell_axe") == 1
-		and inv.gold == gold + amount and game.run.loot_count("hunt_seal") == 1 and is_instance_valid(own) and room.ground_items() == [own], "HUNT CLAIM: repeat completes only the uncollected part with no duplicates")
+		and inv.gold == gold + amount and game.run.loot_count("hunt_seal") == 1 and is_instance_valid(own) and room.ground_items() == [own], "HUNT CLAIM: repeat cannot duplicate collected items")
 	await _drop(main)
 	Game.dev_mode = dev
 

@@ -61,7 +61,7 @@ func _test_windows() -> void:
 	main.get_node("TraitUI").toggle_window()
 	await _press("toggle_quests")   # 任务手册这一段用不到, 关上(下面比的是别的窗口的位置)
 	await _step(2)
-	# 杂货铺的窗口(13 件货、6 行)从 269 起, 把技能窗口整个盖在下面(它在图层 3, 技能窗口在图层 1): 按在技能窗口的标题上, 收到这一下的是上面的商店窗口
+	# 杂货铺的窗口(12 件货、6 行)从 269 起, 把技能窗口整个盖在下面(它在图层 3, 技能窗口在图层 1): 按在技能窗口的标题上, 收到这一下的是上面的商店窗口
 	await _mouse_down(_grab_point("skills"))
 	covered = UiWindow.top() == shop_w and not skills.dragging()
 	await _mouse_up(_grab_point("skills"))
@@ -512,7 +512,7 @@ func _test_window_settings() -> void:
 	var good := PackedFloat32Array([1, 0, 1, 0, -400, 16, -152, 496])
 	_check(bad_ok and UiWindow.valid([0, 1, 0, 1, -348.0, -339.0, -16.0, -104.0]) and UiWindow.valid(good) and UiWindow.rect_of(good, Vector2(1280.0, 720.0)).is_equal_approx(Rect2(880.0, 16.0, 248.0, 480.0)),
 		"WINDOW SETTINGS: a remembered placement has to be 8 finite numbers anchored to one corner of the screen - anything else is ignored")
-	# 文件里记着: 人物属性窗口贴着右上角; 商店窗口贴着左上角、顶在 450(空货单的时候底边在 665; 买页 13 件货占满 6 行, 从 450 往下长就出屏幕了); 结算画面记的地方有一截在屏幕外面;
+	# 文件里记着: 人物属性窗口贴着右上角; 商店窗口贴着左上角、顶在 450(空货单的时候底边在 665; 买页 12 件货占满 6 行, 从 450 往下长就出屏幕了); 结算画面记的地方有一截在屏幕外面;
 	# 技能窗口 / 物品栏窗口的条目是写坏的
 	var cfg := ConfigFile.new()
 	cfg.set_value("locale", "locale", "en")
@@ -546,14 +546,13 @@ func _test_window_settings() -> void:
 	clear_ui.hide_results()
 	_check(shop.row_count() == 0 and shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 450.0, 460.0, 215.0)) and UiWindow.find("shop").corner() == Vector2i.ZERO,
 		"WINDOW SETTINGS: the shop window opens where it was remembered, anchored to the top left  [%s]" % str(shop.window().get_global_rect()))
-	# 买页 13 件货占满 6 行: 贴着上边往下长, 从 450 长到底边在 797——出屏幕了, 被挪回屏幕里
+	# 买页 12 件货占满 6 行: 贴着上边往下长, 从 450 长到底边在 797——出屏幕了, 被挪回屏幕里
 	shop._select_tab(0)
 	await _step(5)
-	_check(shop.row_count() == 13 and shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 373.0, 460.0, 347.0)) and is_equal_approx(shop.window().get_global_rect().end.y, 720.0),
-		"WINDOW SETTINGS: grown too tall for its remembered place (13 goods, six rows), the window is shifted back onto the screen  [%s]" % str(shop.window().get_global_rect()))
-	var potion := ItemDB.item("potion_hp_small")
-	for i in 9:
-		inv.add(potion, potion.max_stack)
+	_check(shop.row_count() == 12 and shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 373.0, 460.0, 347.0)) and is_equal_approx(shop.window().get_global_rect().end.y, 720.0),
+		"WINDOW SETTINGS: grown too tall for its remembered place (12 goods, six rows), the window is shifted back onto the screen  [%s]" % str(shop.window().get_global_rect()))
+	# 药品会合并为一堆，用九件独立装备撑满货单。
+	inv.add(ItemDB.item("iron_sword"), 9)
 	shop._select_tab(1)
 	await _step(5)
 	var r: Rect2 = shop.window().get_global_rect()

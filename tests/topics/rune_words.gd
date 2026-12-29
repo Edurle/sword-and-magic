@@ -134,17 +134,16 @@ func _test_words_space() -> void:
 	row[0] = ItemStack.new(ItemDB.item(T),3)
 	row[1] = ItemStack.new(ItemDB.item(I),8)
 	var before := inv.to_save()
-	_check(not RuneWords.recreate(inv,ref,s,"cleave") and inv.to_save() == before, "Full bag refuses a three-item refund without consuming anything")
-	row[2] = ItemStack.new(ItemDB.item(I),1)
-	_check(RuneWords.recreate(inv,ref,s,"cleave") and row[1].count == 8 and inv.count_of(J) == 3 and inv.count_of(T) == 1,
-		"Consume the smallest available pile first to release the only refund slot")
+	_check(RuneWords.problem(inv,ref,s,"cleave") == "" and inv.to_save() == before, "A full page accepts a refund preview without mutation")
+	_check(RuneWords.recreate(inv,ref,s,"cleave") and row[1].count == 7 and inv.count_of(J) == 3 and inv.count_of(T) == 1 and inv.cell_count("material") == 48,
+		"Recreating a word consumes the required amounts and opens a new page for refunds")
 	s.sockets = [J,S,S]
 	row[2] = ItemStack.new(ItemDB.item(I),1)
 	row[0].count = 3
 	before = inv.to_save()
-	_check(not RuneWords.recreate(inv,ref,s,"cleave") and inv.to_save() == before, "Two different refunds cannot both claim the same released space")
-	row[3].count -= 2
-	_check(RuneWords.recreate(inv,ref,s,"cleave") and inv.count_of(J) == 1 and row[3].count == row[3].def.max_stack, "Partial stacks count toward refund capacity")
+	_check(RuneWords.problem(inv,ref,s,"cleave") == "" and inv.to_save() == before, "Two different refunds preview without reserving or moving any stacks")
+	_check(RuneWords.recreate(inv,ref,s,"cleave") and row[1].count == 7 and inv.count_of(J) == 4 and row[3].count == row[3].def.max_stack + 2,
+		"Consume the smallest pile first, merge the refunds across pages and past the former limit")
 
 func _test_words_save() -> void:
 	var raw := _sample_save()
@@ -156,7 +155,7 @@ func _test_words_save() -> void:
 	var clean := _clean_save(raw)
 	var inv := Inventory.new()
 	inv.apply_save(clean.player.inventory)
-	_check(clean.version == 19 and not clean.player.inventory.has("words") and inv.words.size() == 2 and "fork" in inv.words
+	_check(clean.version == 20 and not clean.player.inventory.has("words") and inv.words.size() == 2 and "fork" in inv.words
 		and "spring" in inv.words, "v16 migration credits owned and equipped inscriptions, never invented history")
 	clean.player.inventory = Inventory.new().to_save()
 	clean.player.inventory.words = ["spring","nope","spring",null,4,"fork"]

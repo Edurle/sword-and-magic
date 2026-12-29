@@ -45,7 +45,7 @@ func _test_gear_goals_save() -> void:
 	raw.goals = g.to_save()
 	g.note_pickup(ID, FIRST, 3, 1)
 	var clean := _clean_save(raw)
-	_check(clean.get("goals") == raw.goals and clean.version == 19 and raw.goals.target.get("picked") == 0 and SaveDB.errors.is_empty(), "GOALS: v14 JSON preserves an independent wishlist and future route")
+	_check(clean.get("goals") == raw.goals and clean.version == 20 and raw.goals.target.get("picked") == 0 and SaveDB.errors.is_empty(), "GOALS: v14 JSON preserves an independent wishlist and future route")
 	var old := raw.duplicate(true)
 	old.version = 13
 	_check(not _clean_save(old).has("goals"), "GOALS: earlier versions start with no goal")
@@ -87,10 +87,8 @@ func _test_gear_goals_loot() -> void:
 	var sword := ItemDB.item("iron_sword")
 	for drop in d.room.ground_items():
 		if drop.stack.def.id == "bell_axe":
-			inv.add(sword, inv.room_for(sword))
-			_check(not game.player._store_drop(drop) and goals.target.get("picked") == 0, "GOALS: no credit for full bags")
-			inv.take(_ref_of(inv,"iron_sword"))
-			game.player._store_drop(drop)
+			inv.add(sword,Inventory.PAGE_SIZE)
+			_check(game.player._store_drop(drop) and goals.target.get("picked") == 1, "GOALS: a second page records the exact drop")
 			break
 	var tossed := inv.take(_ref_of(inv, "bell_axe"))
 	if tossed != null:

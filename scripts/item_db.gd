@@ -33,7 +33,7 @@ extends RefCounted
 ##            冷却一完再挂)。穿上 / 修好的时候挂上; 不写 cooldown 的没了之后不自己回来——同一个来源的盾是同一面盾, 同一件重新穿也是碎过的那一个(换一件 / 重新进游戏才是新的), 见 Player._kept_shields
 ##     spine 可选(只有装备, 任务 53): 穿在身上时人物的 Spine 骨架换什么—— {"slot": "weapon", "attachment": "axe"} 把槽位 slot 上的图换成 attachment,
 ##            {"skin": "axe"} 换整套皮肤。人物是精灵图的用不上; 骨架里没有这个槽位 / 图 / 皮肤时穿上什么都不换(不报错: 骨架是按职业换的)
-##     max_stack 可选: 不填时装备 1、其它 999; 装备只能是 1(一件一格, 强化等级 / 耐久记在这一格上, 见 ItemStack)
+##     max_stack 可选。1 表示一件一格（装备必为 1），大于 1 只标记可以合堆。
 ##     price 可选: 商店收它的价钱, >= 0 的整数, 不写 0; 写坏了(负的 / 不是数)报一条、按 0 算
 ##     不认识的字段报出来、当没写它(拼错的字段名, 或者写在不对的类型上——比如给消耗品写了 slot / shield): 道具都能写的之外,
 ##            装备多出 slot / level / stats / set / durability / spine / shield / attack_element / monster_drop, 消耗品多出 effect, 材料没有多的
@@ -42,12 +42,11 @@ extends RefCounted
 ##             gold 可选, 开局带多少金币(规则见 Inventory)。quick 一格就是一堆: count 超过堆叠上限的按上限放, 项数超过快捷栏格数的多的不放(都报出来)
 ##   sets      套装, 每个一份: {"id": "scout", "name": "Scout's Kit", "bonuses": [{"pieces": 2, "stats": {"move_speed": 3}}]}
 ##             穿着同一个套装、没磨损的部件到了 pieces 件, 那一档的 stats 就生效(累加; 见 Inventory.stat_totals); 道具用 set 指过来
-##   inventory 物品栏的格子: {"open_rows": 3} 每一页一开始开着几行(最多几行是 Inventory.TAB_GRID), 后面的行锁着,
-##             用扩展券开(消耗品 effect 里的 expand); 两块都不写 = 没有套装 / 行全开着
+##   inventory 兼容旧表的 open_rows，始终开放全部行，按类别独立增页。
 ##
 ## 消耗品的 effect: 一个消耗品可以带几种效果(都可选, 规则在 Player.use_consumable):
 ##   {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比} / {"mp": 回固定值} / {"mp_pct": 回最大 MP 的百分比}
-##   {"expand": 物品栏每一页多开几行}
+##   {"expand": 旧表扩展券的行数，保留读取但不再消耗}
 ##   {"buff": {"time": 持续几秒, "stats": {属性: 数值}, "armor": true 可选, "name": 增益的名字(英文原文, 翻译键, 不写 = 道具自己的名字),
 ##            "shield": "physical" / "magic" 可选(任务 48 / 54, 也可以写成数组两种都有; 这几种写法盾值用默认值, character.json 的 combat.shield)}
 ##            一段时间里的属性加成 / 霸体 / 护盾。带盾值的护盾写成 {"kind": "physical", "amount": 盾值}(盾值 > 0: 一共能吸收多少对得上的伤害, 扣完就碎, 规则见 Entity.gain_shield);
@@ -180,7 +179,7 @@ const EQUIPMENT_KEYS := ["slot", "level", "stats", "set", "durability", "spine",
 const CONSUMABLE_KEYS := ["effect"]
 const TYPE_NAMES := ["Equipment", "Consumable", "Material"]
 const PATH := "res://data/items.json"
-## 消耗品 / 材料不写 max_stack 时的堆叠上限
+## 旧配置默认值，大于 1 即表示可堆叠。
 const DEFAULT_STACK := 999
 
 static var _items: Dictionary = {}     ## id -> ItemDef
@@ -189,8 +188,7 @@ static var _slots: Array = []         ## [{id, name}]
 static var _tabs: Array = []          ## [{id, name}]
 static var _sets: Array[ItemSet] = []     ## 套装, 按配置里的顺序
 static var _starter: Dictionary = {}
-## 物品栏每一页一开始开着几行(后面的锁着, 见 Inventory.open_rows)
-static var _open_rows := 0
+## 旧表中的初始行数只做兼容校验。
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -223,7 +221,6 @@ static func _reset() -> void:
 	_tabs.clear()
 	_sets.clear()
 	_starter = {}
-	_open_rows = 0
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -347,17 +344,14 @@ static func _parse(data: Dictionary) -> void:
 					break
 				slots[item.slot] = true
 
-	# 物品栏一开始开着几行(每页一样); 写坏了 / 不写 = 行全开着
+	# 仅校验旧表的初始行数。
 	var bag = data.get("inventory", {})
 	if not (bag is Dictionary):
 		_fail("inventory 不是一个对象")
 	else:
 		_check_keys(bag, ["open_rows"], "inventory")
-	_open_rows = Inventory.TAB_GRID.y
 	if bag is Dictionary and bag.has("open_rows"):
-		if whole_number(bag["open_rows"], 1) and int(bag["open_rows"]) <= Inventory.TAB_GRID.y:
-			_open_rows = int(bag["open_rows"])
-		else:
+		if not whole_number(bag["open_rows"], 1) or int(bag["open_rows"]) > Inventory.TAB_GRID.y:
 			_fail("inventory 的 open_rows 要是 1 ~ %d 的整数(每一页一开始开着几行): '%s'" % [Inventory.TAB_GRID.y, str(bag["open_rows"])])
 
 	var st = data.get("starter", {})
@@ -394,8 +388,8 @@ static func _check_starter_list(v, key: String, quick_only: bool) -> void:
 		if quick_only and def.type != ItemDef.Type.CONSUMABLE:
 			_fail("开局礼包: 快捷栏只能放消耗品: '%s'" % def.id)
 		# 快捷栏一格就是一堆: 个数不能超过堆叠上限(物品栏的 add 会拆堆, 快捷栏是直接塞进去的)
-		if quick_only and int(e.get("count", 1)) > def.max_stack:
-			_fail("开局礼包: 快捷栏里 '%s' 给了 %d 个, 一格最多放 %d 个: 先按上限放" % [def.id, int(e.get("count", 1)), def.max_stack])
+		if quick_only and int(e.get("count", 1)) > def.stack_limit():
+			_fail("开局礼包: 快捷栏里 '%s' 给了 %d 个, 一格最多放 %d 个: 先按上限放" % [def.id, int(e.get("count", 1)), def.stack_limit()])
 	if quick_only and v.size() > Inventory.QUICK_SIZE:
 		_fail("开局礼包: 快捷栏只有 %d 格, starter.%s 写了 %d 项, 多的不放" % [Inventory.QUICK_SIZE, key, v.size()])
 
@@ -752,10 +746,10 @@ static func item_set(id: String) -> ItemSet:
 			return set
 	return null
 
-## 物品栏每一页一开始开着几行(后面的锁着, 见 Inventory.open_rows)
+## 旧表中的初始行数只做兼容校验。
 static func open_rows() -> int:
 	ensure_loaded()
-	return _open_rows
+	return Inventory.TAB_GRID.y
 
 ## 开局礼包: {"equipped": {...}, "bag": [...], "quick": [...]}
 static func starter() -> Dictionary:

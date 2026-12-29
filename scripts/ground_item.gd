@@ -4,7 +4,7 @@ extends GroundDrop
 ## 弹出落地、落点怎么挑在基类 GroundDrop 里; 这里管画面和从物品栏扔出来。
 ## 节点原点 = 物品在地上的落点(和人物 / 怪物一样, 放在房间 / 场地的 World 里参与 Y 排序),
 ## 实图上限按类别控制，史诗 / 传说保留光柱。名牌、拾取键和数量在 GroundLabels 里统一避让。
-## 拾取由 Player 负责(nearest_item / try_pick_up), 这里只管显示。
+## 首次落地、换职业、切语言和改设置时更新关注理由。隐藏只屏蔽显示与拾取，不影响弹落、位置与跨房间保存。
 
 ## 武器和自定义图的最长边。
 const ICON := 77.0
@@ -12,7 +12,14 @@ const ICON := 77.0
 const TOSS_DISTANCE := 126.0
 
 ## 这一堆是什么、有几个
-var stack: ItemStack = null
+var stack: ItemStack:
+	set(value):
+		stack = value
+		_caption_count = 0
+		_revision = -1
+		watch_reason = ""
+		_hidden = false
+		visible = true
 ## 在玩家的拾取范围内而且是最近的一件: 脚下高亮，名牌显示实际绑定的拾取键
 var highlighted := false:
 	set(value):
@@ -30,6 +37,34 @@ var label_above := false:
 ## 是不是怪物掉的: 是的话捡起来记进这一趟的战利品(见 Player.loot_picked / RunLog)。
 ## 人物从物品栏扔出来的不是; 换房间时收走再放回, 来路不变(Dungeon._stash / _put_back 带着它)
 var dropped := false
+var watch_reason := ""
+var _filter: LootFilter
+var _revision := -1
+var _job := ""
+var _locale := ""
+var _hidden := false
+var _caption_locale := ""
+var _caption_count := 0
+var _name := ""
+var _suffix := ""
+
+## 名牌、脚下拾取与首领结算共用。地上装备的词条在拾取前不变，移动时只检查修订号。
+func filtered_out(p: Player) -> bool:
+	if p == null or not dropped or stack == null or stack.def == null or stack.def.type != ItemDef.Type.EQUIPMENT:
+		return false
+	if _filter != p.loot_filter or _revision != p.loot_filter.revision or _job != p.class_id or _locale != I18n.current():
+		_filter = p.loot_filter
+		_revision = _filter.revision
+		_job = p.class_id
+		_locale = I18n.current()
+		watch_reason = _filter.reason(stack,_job)
+		_hidden = _filter.hiding() and watch_reason.is_empty()
+		visible = not _hidden
+		if _hidden:
+			highlighted = false
+		refresh_label()
+		queue_redraw()
+	return _hidden
 
 # ---------------------------------------------------------------- 生成
 ## 把 stacks 从 from(怪物的脚底, 世界坐标)撒到地上: 绕着一圈均匀散开(基准角随机, 纵深方向散得比横向近)。
@@ -47,8 +82,7 @@ static func scatter(world: Node2D, arena: Arena, from: Vector2, stacks: Array[It
 		var want := from + Vector2(cos(angle) * dist, sin(angle) * dist * 0.45)
 		var target := landing_spot(world, arena, from, want, taken)
 		taken.append(target)
-		var item := _make(world, arena, from, target, stacks[i], true, 0.0)
-		item.dropped = true
+		var item := _make(world, arena, from, target, stacks[i], true, 0.0, true)
 		# 同一批里隔一件把名字写到图标上面: 东西挨得近的时候名字不至于叠在一起
 		item.label_above = i % 2 == 1
 		result.append(item)
@@ -61,13 +95,12 @@ static func toss(world: Node2D, arena: Arena, from: Vector2, facing: int, stack:
 
 ## 直接摆在地上, 不播弹出动画(Dungeon 把离开的房间里没捡的东西放回来时用)。dropped = 它原来是不是怪物掉的
 static func place(world: Node2D, arena: Arena, at: Vector2, stack: ItemStack, dropped := false) -> GroundItem:
-	var item := _make(world, arena, at, at, stack, false, 0.0)
-	item.dropped = dropped
-	return item
+	return _make(world, arena, at, at, stack, false, 0.0, dropped)
 
-static func _make(world: Node2D, arena: Arena, from: Vector2, target: Vector2, stack: ItemStack, fly: bool, start_height: float) -> GroundItem:
+static func _make(world: Node2D, arena: Arena, from: Vector2, target: Vector2, stack: ItemStack, fly: bool, start_height: float, from_loot := false) -> GroundItem:
 	var item := GroundItem.new()
 	item.stack = stack
+	item.dropped = from_loot
 	item.arena = arena
 	world.add_child(item)
 	item.settle_at(from, target, fly, start_height)
@@ -89,7 +122,7 @@ func remove() -> void:
 
 # ---------------------------------------------------------------- 每帧
 func _rest() -> void:
-	if _beam() or highlighted:
+	if visible and (_beam() or highlighted):
 		queue_redraw()   # 光柱 / 高亮在呼吸
 
 # ---------------------------------------------------------------- 绘制
@@ -139,8 +172,14 @@ func _caption_suffix() -> String:
 
 func caption() -> Dictionary:
 	var def := stack.def
-	return {"name": stack.prefix() + GearDB.rolled_name(stack), "suffix": _caption_suffix(),
-		"tint": ItemDB.rarity_color(def.rarity), "rank": 100 if highlighted else ItemDB.rarity_rank(def.rarity),
+	if _caption_count != stack.count or _caption_locale != I18n.current():
+		_caption_count = stack.count
+		_caption_locale = I18n.current()
+		_name = stack.prefix() + GearDB.rolled_name(stack)
+		_suffix = _caption_suffix()
+	var rank := ItemDB.rarity_rank(def.rarity) + (50 if not watch_reason.is_empty() else 0)
+	return {"name": _name, "suffix": _suffix, "reason":watch_reason,
+		"tint": ItemDB.rarity_color(def.rarity), "rank": 100 if highlighted else rank,
 		"above": label_above, "focus": highlighted, "key": SkillDB.action_key("pick_up") if highlighted else ""}
 
 func _draw() -> void:

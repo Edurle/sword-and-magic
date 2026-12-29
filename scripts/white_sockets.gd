@@ -139,7 +139,7 @@ static func stats(piece: ItemStack) -> Dictionary:
 ## 找到将被实际消耗的那一堆；只从材料栏已打开的格子里扣。
 static func _source(inv: Inventory, id: String) -> Inventory.Ref:
 	var tab := ItemDB.TYPE_IDS[ItemDef.Type.MATERIAL]
-	for i in inv._capacity():
+	for i in inv.cell_count(tab):
 		var stack: ItemStack = inv.bag[tab][i]
 		if stack != null and stack.count > 0 and stack.def.id == id:
 			return Inventory.Ref.bag(tab, i)
@@ -153,16 +153,12 @@ static func problem(inv: Inventory, ref: Inventory.Ref, piece: ItemStack, index:
 	var old := piece.sockets[index]
 	if old == id:
 		return I18n.t("Choose a different material.")
-	var frees_slot := false
 	if id != "":
 		if piece.is_broken():
 			return I18n.t("Repair this item before inserting a material.")
 		var source := _source(inv, id)
 		if source == null:
 			return I18n.t("You need one of this material.")
-		frees_slot = inv.stack_at(source).count == 1
-	if old != "" and not frees_slot and inv.room_for(ItemDB.item(old)) < 1:
-		return I18n.t("Free a material slot to recover the old piece.")
 	return ""
 
 ## 预览不写入。提交时重新校验，收支与换孔全部完成后才通知背包和穿戴属性刷新。

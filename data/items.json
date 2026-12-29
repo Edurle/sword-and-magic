@@ -944,7 +944,7 @@
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/bag_ticket.png",
 			"effect": { "expand": 1 },
-			"desc": "Opens one more row in every page of the inventory.",
+			"desc": "A retired expansion ticket. Your bag now expands automatically.",
 			"price": 300
 		},
 		{

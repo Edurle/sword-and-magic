@@ -21,6 +21,7 @@ extends "res://tests/capture_base.gd"
 ## --part=sky_rites 拍苍穹大陆八场首领的预警、应对和反击（175，27 张）。
 ## --part=abyss_rites 拍深渊大陆八场首领的预警、应对和反击（176，27 张）。
 ## --part=terra_rites 拍荒芜大陆八场首领的预警、应对和反击（177，27 张）。
+## --part=shared_chest 背包、仓库、过滤与拾取（214，21 张）。
 ## --part=affix_workshop 铁匠铺蓝装编织、精炼与紫装秘纹的提炼、移植（213，20 张）。
 ## --part=base_forge 底材打磨、扩孔、封孔、孔序调整与预览（212，18 张）。
 ## --part=base_traits 底材工坊、手册、同词冲突、图鉴与实战（211，15 张）。
@@ -479,6 +480,7 @@ const PARTS: Dictionary = {
 	"cancel_flow": "_capture_cancel_flow",
 	"air_combat": "_capture_air_combat",
 	"rating": "_capture_rating",
+	"shared_chest": "_capture_shared_chest",
 	"affix_workshop": "_capture_affix_workshop",
 	"base_forge": "_capture_base_forge",
 	"base_traits": "_capture_base_traits",
@@ -701,6 +703,7 @@ func _run() -> void:
 	await _run_group("_capture_air_combat")
 	await _run_group("_capture_active_defense")
 	await _run_group("_capture_rating")
+	await _run_group("_capture_shared_chest")
 	await _run_group("_capture_affix_workshop")
 	await _run_group("_capture_base_forge")
 	await _run_group("_capture_base_traits")

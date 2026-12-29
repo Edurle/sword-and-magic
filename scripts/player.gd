@@ -186,6 +186,8 @@ var level := 1:
 ## 这一级已经攒了多少经验(升到下一级要多少见 CharacterDB.exp_to_next)
 var exp := 0
 var inventory: Inventory = null
+## 角色单独保存关注条件，地面和仓库共用，不改变实际掉落。
+var loot_filter := LootFilter.new()
 ## 技能: SP、每个技能的等级、技能栏、冷却
 var skills: SkillBook = null
 ## 任务日志和成就(接了哪些任务、进度、完成过哪些、达成了哪些成就)
@@ -407,6 +409,13 @@ func _physics_process(delta: float) -> void:
 	base_proc.advance(self,delta)
 	flow.validate(self)
 	aerial.validate(self)
+	# 搜索框接收文字时，暂借本帧的输入锁，跳过所有轮询路径。场景或房间已有的锁不解开。
+	var focus := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var editing := not input_locked and focus is LineEdit and focus.is_visible_in_tree()
+	if editing:
+		input_locked = true
+		_presses.clear()
+		_dash_tap.clear()
 	if not reversal.input(self, delta):
 		_queue_inputs()
 		_note_dash_taps()
@@ -429,6 +438,8 @@ func _physics_process(delta: float) -> void:
 	flow.execute(self)
 	_use_queued()
 	_use_pending_command()
+	if editing:
+		input_locked = false
 	_update_pick_target()
 	_update_talk_target()
 	_collect_gold()
@@ -766,6 +777,9 @@ func _on_equip_refused(def: ItemDef) -> void:
 func to_save() -> Dictionary:
 	var data := {"level": level, "exp": exp, "name": player_name, "class": class_id, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save(),
 		"traits": traits.to_save()}
+	var filters := loot_filter.to_save()
+	if not filters.is_empty():
+		data["loot_filter"] = filters
 	if not stars.loan:
 		var sets := kits.to_save()
 		if not sets.is_empty():
@@ -793,6 +807,7 @@ func apply_save(data: Dictionary) -> void:
 	level = int(data.get("level", 1))
 	stars.apply_save(data.get("stars",{}))
 	kits.apply_save(data.get("kits",{}))
+	loot_filter.apply_save(data.get("loot_filter",{}))
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
 	debuffs.clear()
@@ -2950,6 +2965,8 @@ func nearest_item() -> GroundItem:
 		var d := item.global_position - global_position
 		if absf(d.x) > PICKUP_RANGE.x or absf(d.y) > PICKUP_RANGE.y:
 			continue
+		if item.filtered_out(self):
+			continue
 		var dist := d.length()
 		if dist < best_d:
 			best_d = dist
@@ -2977,6 +2994,8 @@ func try_pick_up() -> bool:
 
 ## 手动拾取和结算领取都搬原实例，保留强化、词条、数量与任务记账。
 func _store_drop(item: GroundItem) -> bool:
+	if item.filtered_out(self):
+		return false
 	var def := item.stack.def
 	var count: int = item.stack.count
 	# 原样进物品栏: 装备带着自己的强化等级 / 耐久(见 Inventory.add_stack)。全部放下了 = 这一格的对象可能就是物品栏里那一格(不能再在它上面减个数),

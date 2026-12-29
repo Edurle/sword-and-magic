@@ -86,9 +86,9 @@ func _test_imprint_extract() -> void:
 	inv.equip_from(twin)
 	_check(not inv.extract_imprint(Inventory.Ref.equip("bracelet"), piece) and inv.equipped.get("bracelet") == piece, "EXTRACT: never consume equipped gear")
 	inv.unequip("bracelet")
-	inv.add(seal, inv.room_for(seal) - 1)
+	inv.add(seal, 1000000)
 	var before := inv.to_save()
-	_check(not inv.extract_imprint(twin, piece) and inv.to_save() == before and inv.stack_at(twin) == piece, "EXTRACT: even a one-seal shortfall refuses the entire exchange")
+	_check(inv.extract_problem(twin,piece).is_empty() and inv.to_save() == before and inv.stack_at(twin) == piece, "EXTRACT: a million seals still leave room for more and the quote changes nothing")
 	inv.take_items(HuntDB.SEAL, inv.count_of(HuntDB.SEAL))
 	var events := [0]
 	inv.changed.connect(func() -> void: events[0] += 1)

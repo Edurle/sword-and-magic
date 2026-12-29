@@ -13,9 +13,9 @@ func _test_shop_data() -> void:
 	var store := ShopDB.shop("general_store")
 	var potion := ItemDB.item("potion_hp_small")
 	var large := ItemDB.item("potion_hp_large")
-	_check(store != null and store.display_name == "General Store" and store.goods.size() == 13 and store.item(0) == potion and int(store.goods[0]["price"]) == potion.price
-		and store.item(1) == large and int(store.goods[1]["price"]) == large.price and store.item(2) == ItemDB.item("bag_ticket") and int(store.goods[2]["price"]) == 300
-		and store.item(12) == ItemDB.item("book_rising") and int(store.goods[12]["price"]) == 200 and store.item(13) == null
+	_check(store != null and store.display_name == "General Store" and store.goods.size() == 12 and store.item(0) == potion and int(store.goods[0]["price"]) == potion.price
+		and store.item(1) == large and int(store.goods[1]["price"]) == large.price and store.item(2) == ItemDB.item("potion_mp_small") and int(store.goods[2]["price"]) == 20
+		and store.item(11) == ItemDB.item("book_rising") and int(store.goods[11]["price"]) == 200 and store.item(12) == null
 		and ShopDB.has("forge") and not ShopDB.has("no_such"),
 		"SHOP CONFIG: a shop lists its goods; goods without a price of their own sell at the item's price")
 	_check(ShopDB.sell_price(potion) == 5 and ShopDB.sell_price(ItemDB.item("slime_jelly")) == 1 and ShopDB.sell_price(ItemDB.item("moonlit_sabre")) == 1500,
@@ -164,14 +164,9 @@ func _test_shop_data() -> void:
 		"BUY: not enough gold for the whole lot, or no such goods / shop / count -> nothing happens")
 	var tight := Inventory.new()
 	tight.gold = 100000
-	var stack_max := potion.max_stack
-	potion.max_stack = 2
-	while tight.add(potion, 2) == 0:
-		pass   # 把消耗品页塞满(每格 2 个)
-	var room: int = tight.room_for(potion)
-	var full_buys: bool = tight.buy(shop_id, 0) == Inventory.Trade.NO_ROOM and tight.buy(shop_id, 0, 5) == Inventory.Trade.NO_ROOM and tight.gold == 100000
-	potion.max_stack = stack_max
-	_check(room == 0 and full_buys and tight.room_for(potion) > 0, "BUY: with a full bag nothing is sold, not even part of it")
+	tight.add(potion,1000000)
+	_check(tight.buy(shop_id,0) == Inventory.Trade.OK and tight.buy(shop_id,0,5) == Inventory.Trade.OK and tight.gold == 99880
+		and tight.count_of(potion.id) == 1000006, "BUY: ordinary and bulk purchases extend the same large stack")
 	# 卖: 只收物品栏 / 快捷栏里的, 整堆一起卖, 得 定价 x sell_ratio x 个数, 记进这家商店的回购列表
 	inv.gold = 0
 	var jelly_ref := _ref_of(inv, "slime_jelly")
@@ -192,20 +187,11 @@ func _test_shop_data() -> void:
 	_check(inv.buy_back(shop_id, 0) == Inventory.Trade.NO_GOLD and inv.count_of("slime_jelly") == 0 and inv.buyback_of(shop_id).size() == 1,
 		"BUY BACK: without the gold it cost nothing comes back; the offer stays")
 	var jelly := ItemDB.item("slime_jelly")
-	var jelly_max := jelly.max_stack
-	jelly.max_stack = 1
-	while inv.add(jelly, 1) == 0:
-		pass   # 把材料页塞满(每格 1 个)
+	inv.add(jelly,1000000)
 	inv.gold = 100
-	_check(inv.buy_back(shop_id, 0) == Inventory.Trade.NO_ROOM and inv.buyback_of(shop_id).size() == 1, "BUY BACK: with a full bag it stays in the list")
-	jelly.max_stack = jelly_max
-	while true:
-		var left_ref := _ref_of(inv, "slime_jelly")
-		if left_ref == null:
-			break
-		inv.take(left_ref)
-	_check(inv.gold == 100 and inv.buy_back(shop_id, 0) == Inventory.Trade.OK and inv.gold == 97 and inv.count_of("slime_jelly") == 3 and inv.buyback_of(shop_id).is_empty(),
-		"BUY BACK: the sold stack comes back for what it sold for")
+	_check(inv.buy_back(shop_id,0) == Inventory.Trade.OK and inv.buyback_of(shop_id).is_empty(), "BUY BACK: a huge stack still accepts returned goods")
+	_check(inv.gold == 97 and inv.count_of(jelly.id) == 1000003 and inv.take_items(jelly.id,1000000) == 1000000,
+		"BUY BACK: the sold stack returns at its original price without clipping")
 	_check(inv.buy_back(shop_id, 0) == Inventory.Trade.NO_SUCH_THING and inv.buy_back("forge", 0) == Inventory.Trade.NO_SUCH_THING and inv.buy_back(shop_id, -1) == Inventory.Trade.NO_SUCH_THING,
 		"BUY BACK: nothing left to buy back")
 	# 超了 buyback_max 条: 最早卖的挤掉
@@ -438,12 +424,12 @@ func _test_shop_ui() -> void:
 		player.quests.done[q.id] = 1
 	var tabs_ok: bool = shop_ui.tab_button(0).text == "Buy" and shop_ui.tab_button(1).text == "Sell" and shop_ui.tab_button(2).text == "Buy back" and shop_ui.tab_button(3).text == "Repair" \
 		and shop_ui.tab_button(4) == null and shop_ui.tab_button(0).button_pressed and not shop_ui.tab_button(1).button_pressed
-	_check(tabs_ok and shop_ui.row_count() == 13 and shop_ui.row(0).def.id == "potion_hp_small" and shop_ui.row(0).price == 20 and shop_ui.row(0).name_text() == "Small HP Potion"
+	_check(tabs_ok and shop_ui.row_count() == 12 and shop_ui.row(0).def.id == "potion_hp_small" and shop_ui.row(0).price == 20 and shop_ui.row(0).name_text() == "Small HP Potion"
 		and shop_ui.row(0).count_text() == "" and shop_ui.row(0).price_text() == "20 G" and shop_ui.row(1).def.id == "potion_hp_large" and shop_ui.row(1).price == 90
-		and shop_ui.row(2).def.id == "bag_ticket" and shop_ui.row(2).price_text() == "300 G" and shop_ui.row(2).count_text() == ""
-		and shop_ui.row(5).def.id == "potion_cure" and shop_ui.row(5).price == 60 and shop_ui.row(12).def.id == "book_rising" and shop_ui.row(13) == null
+		and shop_ui.row(2).def.id == "potion_mp_small" and shop_ui.row(2).price_text() == "20 G" and shop_ui.row(2).count_text() == ""
+		and shop_ui.row(4).def.id == "potion_cure" and shop_ui.row(4).price == 60 and shop_ui.row(11).def.id == "book_rising" and shop_ui.row(12) == null
 		and shop_ui.hint_text() == "Click: buy 1      Shift + click: buy 10" and shop_ui.status_text() == "",
-		"SHOP: the general store's pages - Buy, Sell, Buy back and Repair - starting on Buy, which lists all 13 goods (six rows at a time) with their name and price and says how to buy")
+		"SHOP: the general store's pages - Buy, Sell, Buy back and Repair - starting on Buy, which lists all 12 goods (six rows at a time) with their name and price and says how to buy")
 	# 不锁人物: 开着也能走; 走出店员的范围自动关(往左走: 往右一出门店的 SHOP_RANGE 就出了开放右边缘的触发线, 会换街区)
 	var x0: float = player.global_position.x
 	Input.action_press("move_left")
@@ -527,18 +513,16 @@ func _test_shop_ui() -> void:
 	await click_row.call(1, true)
 	_check(dear and not shop_ui.row(0).too_dear and inv.gold == 4100 and inv.count_of("potion_hp_large") == 10 and shop_ui.status_text() == "Bought  -900 G",
 		"BUY: goods the character cannot afford are marked; Shift + click buys ten at once")
-	# 物品栏放不下: 一个都不卖
+	# 已有大堆时仍按原价购买。
 	var potion := ItemDB.item("potion_hp_small")
-	var stack_max := potion.max_stack
-	potion.max_stack = 1
-	while inv.add(potion, 1) == 0:
-		pass   # 把消耗品页的空格都占上(每格 1 个)
+	inv.add(potion,50000)
 	var full: int = inv.count_of("potion_hp_small")
 	var gold_before: int = inv.gold
 	await click_row.call(0)
-	potion.max_stack = stack_max
-	_check(inv.gold == gold_before and inv.count_of("potion_hp_small") == full and shop_ui.status_text() == "Inventory full",
-		"BUY: with a full bag nothing is sold, not even part of it - the window says the bag is full")
+	_check(inv.gold == gold_before-20 and inv.count_of(potion.id) == full+1 and shop_ui.status_text() == "Bought  -20 G",
+		"BUY: the counter adds to an oversized stack and charges once")
+	inv.take_items(potion.id,50001)
+	inv.add_gold(20)
 	var loose := 0   # 收拾: 散成一格一个的药水并回一格
 	while true:
 		var one := _ref_of(inv, "potion_hp_small")
@@ -1856,7 +1840,7 @@ func _test_quests_rules() -> void:
 		and quests.can_accept(gel, player.level) == "" and quests.npc_mark("blacksmith", player) == QuestLog.Mark.AVAILABLE,
 		"QUESTS: turning in a collect quest takes the items and can be repeated at once - the giver shows the exclamation mark again")
 
-	# --- keep = 只看不拿; 奖励的道具放不下交不了
+	# --- keep 只看不拿。用独立日志验证跨多页发放，不影响下文的成就计数。
 	var keep_goal := QuestDB.parse_goal({"type": "collect", "item": "slime_jelly", "count": 1, "keep": true}, "test", QuestGoal.QUEST_TYPES)
 	var tmp := QuestDef.new()
 	tmp.id = "tmp_keep"
@@ -1873,11 +1857,13 @@ func _test_quests_rules() -> void:
 	QuestDB._quests.append(bulky)
 	inv.add(ItemDB.item("slime_jelly"), 1)
 	var kept := keep_goal.keep and quests.accept(tmp, player.level) and quests.is_ready(tmp, player) and quests.complete("tmp_keep", player) == "" and inv.count_of("slime_jelly") == jelly + 1
-	var bulky_ok := quests.accept(bulky, player.level)
+	var bulk_log := QuestLog.new()
+	var before_bulk := inv.count_of("training_sword")
+	var bulky_ok := bulk_log.accept(bulky, player.level)
 	if bulky_ok:
-		quests.note("talk:guard", 1, player)
-		bulky_ok = quests.is_ready(bulky, player) and quests.complete("tmp_bulky", player) == "Inventory full" and not quests.is_done("tmp_bulky") and quests.active.has("tmp_bulky") and quests.abandon("tmp_bulky")
-	_check(kept and bulky_ok and not quests.abandon("tmp_bulky"), "QUESTS: a goal marked keep only looks at the items (they stay); when the reward items do not fit the inventory the quest cannot be turned in and nothing changes")
+		bulk_log.note("talk:guard",1,player)
+		bulky_ok = bulk_log.is_ready(bulky,player) and bulk_log.complete("tmp_bulky",player) == "" and bulk_log.is_done("tmp_bulky") and inv.count_of("training_sword") == before_bulk+50
+	_check(kept and bulky_ok and not bulk_log.abandon("tmp_bulky"), "QUESTS: a keep goal leaves its items and a large equipment reward extends the bag")
 	QuestDB._quests.erase(tmp)
 	QuestDB._quests.erase(bulky)
 
@@ -2136,11 +2122,12 @@ func _test_quests_rules() -> void:
 	later.kind = QuestDef.Kind.MAIN
 	later.rewards = {"gold": 5}
 	gold_now = player.inventory.gold
-	var stopped: bool = player.inventory.room_for(ItemDB.item("training_sword")) < 50 and quests.catch_up(player) == 0 and not quests.is_done("tmp_blocker") and not quests.is_done("tmp_later") \
-		and player.inventory.gold == gold_now and quests.active.is_empty() and ids.call(quests.past_quests(player)) == PackedStringArray(["tmp_blocker", "tmp_later"])
+	var swords := player.inventory.count_of("training_sword")
+	var caught_up_many := quests.catch_up(player) == 2 and quests.is_done("tmp_blocker") and quests.is_done("tmp_later") \
+		and player.inventory.gold == gold_now+5 and quests.active.is_empty() and player.inventory.count_of("training_sword") == swords+50
 	QuestDB._quests.pop_back()
 	QuestDB._quests.pop_back()
-	_check(stopped, "QUESTS: finishing past quests stops at the first one whose reward does not fit - the ones after it wait too, and the one it had to take for that is not left in progress")
+	_check(caught_up_many, "QUESTS: a fifty-item reward automatically extends the bag and allows the following quest")
 
 	# --- 物品栏变了让任务日志再看一遍: 自己完成的收集任务, 东西够了当场交
 	var gather := QuestDef.new()
@@ -3027,7 +3014,7 @@ func _test_quests_save() -> void:
 	quests.note("kill:", 4, player)
 	quests.note("kill_rank:boss", 1, player)
 	var raw: Dictionary = quests.to_save()
-	_check(SaveDB.VERSION == 19 and raw == {"active": {"slime_hunt": {"since": [4], "tracked": false}, "smash_crates": {"since": [0], "tracked": false}}, "done": {}, "day": {},
+	_check(SaveDB.VERSION == 20 and raw == {"active": {"slime_hunt": {"since": [4], "tracked": false}, "smash_crates": {"since": [0], "tracked": false}}, "done": {}, "day": {},
 		"counters": {"kill:slime": 6, "kill:": 10, "break:": 3, "kill_rank:boss": 1}, "achieved": ["slayer_1"]},
 		"QUEST SAVE: the quest log saves the quests taken (the count each goal started from, tracked or not), how often each quest was done, the reset day of dailies, the lifetime counters and the achievements unlocked")
 	# JSON 里数字都是 float, 和真读文件一样
@@ -3162,7 +3149,7 @@ func _test_counters() -> void:
 	game.open_shop("general_store")
 	await _step(6)
 	var desk := shop.window().get_global_rect()
-	_check(shop.is_open() and shop._sign.picture != null and shop._sign.picture.region.position.y > 0 and shop.row_count() == 13
+	_check(shop.is_open() and shop._sign.picture != null and shop._sign.picture.region.position.y > 0 and shop.row_count() == 12
 		and Rect2(0, 100, 620, 516).encloses(desk) and shop._scroll.get_global_rect().encloses(shop.row(4).get_global_rect()), "COUNTER: general store keeps the first five entries below the HUD and above the action bar")
 	var initial := inv.to_save()
 	await _mouse_move(point.call(0))
@@ -3353,15 +3340,12 @@ func _test_dialogue() -> void:
 		and q.talk_detail_texts()[0].contains("roadblock") and q.talk_detail_texts().count("1 / 1") == 2, "DIALOGUE: guard has a district portrait and two complete objectives without a counter")
 	var potion := ItemDB.item("potion_hp_small")
 	var count := inv.count_of(potion.id)
-	var space := inv.room_for(potion)
-	inv.add(potion, space)
+	var space := 2000000
+	inv.add(potion,space)
 	await _step(4)
 	await click.call(q._primary)
-	_check(q.talk_open() and not q.receipt.visible and q.talk_status_text().contains("Make room") and log.active.has("trail_report")
-		and inv.gold == 0 and p.level == 2 and q.handing_in.is_empty(), "DIALOGUE: failed hand-in keeps selection and payment intact, with retry guidance")
-	inv.take_items(potion.id, space)
-	await _step(4)
-	await click.call(q._primary)
+	_check(log.is_done("trail_report") and inv.count_of(potion.id) == count + space + 2, "DIALOGUE: the reward merges into a large stack on the first hand-in")
+	inv.take_items(potion.id,space)
 	_check(log.is_done("trail_report") and inv.gold == 80 and inv.count_of(potion.id) == count + 2 and q.receipt.visible and q.receipt.gains.text.contains("x2")
 		and q.receipt.extra.text.contains("unlocked") and q.receipt.extra.text.contains("Lv.3") and q._talk_selected == "ruins_sweep", "DIALOGUE: retry grants once with the items, level and unlocked places together")
 	await _press("toggle_quests")

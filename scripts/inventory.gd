@@ -11,12 +11,11 @@ extends RefCounted
 ## 规则(和 DNF 一样):
 ##   - 物品栏按类型分页, 每一页只放对应类型的物品; 装备槽只放部位相符的装备; 快捷栏只放消耗品
 ##   - 装备等级(level)比人物等级高的装备穿不上(见 level)
-##   - 可堆叠的物品放进同一格, 到了堆叠上限另开一格; 装备一件一格, 强化等级 / 耐久记在这一格上(见 ItemStack)
+##   - 可堆叠的物品放进同一格, 超出 64 位整数范围的余量另开一格; 装备一件一格, 强化等级 / 耐久记在这一格上(见 ItemStack)
 ##   - 两个格子之间(transfer): 目标空着就挪过去, 同一种可堆叠物品就合并, 否则互换(各自都得能放进对方的格子)
 ##   - 放不下就什么都不改, 返回 false
 ##   - 任何改动都发 changed, 界面和玩家能力跟着刷新
-##   - 物品栏的每一页一开始只开着前几行(items.json 的 inventory.open_rows), 后面的行锁着、放不了东西;
-##     用扩展券开(expand_rows), 开了几行记在存档里
+##   - 物品栏按类别独立扩页，实际索引跨页连续，旧扩容券不再生效。
 ## 金币(和 DNF 一样不是物品, 是人物身上的一个数 gold): 捡金币 / 卖东西得钱, 买东西花钱, 有上限(见 ShopDB); 改动发 gold_changed
 ## 买卖(配置在 ShopDB, 都返回一个 Trade 说明成没成): 买要钱够、物品栏放得下这么多, 不然一个都不卖;
 ##   卖只能卖物品栏 / 快捷栏里的(穿在身上的先脱下来), 一整堆一起卖, 定价 0 的商店不收; 卖出去的记进这家商店的回购列表, 能按卖出去时的价钱买回来
@@ -35,6 +34,11 @@ extends RefCounted
 ## 存档(SaveDB): to_save 把这里的全部(金币 / 物品栏 / 装备 / 快捷栏 / 回购列表 / 开了几行)拼成一段数据, apply_save 套回来。冷却不存
 
 signal changed
+## 必须先于 UI 的 changed 监听者更新。正在刷新搜索结果时即可看见新版本。
+var revision := 0
+
+func _touch_revision() -> void:
+	revision += 1
 ## 想把一件装备穿到部位上, 但人物的等级不够(什么都没变; 界面拿它提示)
 signal equip_refused(def: ItemDef)
 ## 金币变了(捡到 / 买卖): delta = 多了多少(负数是花了)
@@ -50,15 +54,16 @@ enum Trade { OK, NO_GOLD, NO_ROOM, CANNOT_SELL, NO_SUCH_THING }
 ## 强化 / 分解的结果(NO_TICKET: 要用保护券, 身上没有——任务 84)
 enum Forge { OK, FAILED, BROKEN, NO_GOLD, NO_MATERIAL, NO_ROOM, CANNOT, NO_TICKET }
 
-## 物品栏每一页几列 x 几行(几行 = 最多几行; 一开始开着几行在配置里, 见 open_rows)
+## 一屏的格子数，扩页时保留所有已有位置。
 const TAB_GRID := Vector2i(6, 4)
+const PAGE_SIZE := TAB_GRID.x * TAB_GRID.y
 ## 快捷栏有几格
 const QUICK_SIZE := 6
 
 ## 人物等级: 装备等级比它高的装备穿不上。由 Player 设置(升级的时候跟着改)
 var level := 1
-## 物品栏每一页开着几行(每一页一样): 后面的行锁着。一开始是配置里的 open_rows, 扩展券往上加(见 expand_rows)
-var open_rows := 1
+## 保留旧接口，容量按物品类型独立计算。
+var open_rows := TAB_GRID.y
 
 ## 指代一个格子: 物品栏(哪一页 / 第几格)、装备槽(哪个部位)、快捷栏(第几格)。
 ## 用 key() 比较; 物品栏的序号从左到右、从上到下数。
@@ -109,8 +114,9 @@ class Ref:
 	func _to_string() -> String:
 		return key()
 
-## 页的 id -> Array[ItemStack](null = 空格)。每一页都是最多几格(锁着的行也是格子, 只是放不了东西)
+## 每类按整屏分配，null 表示空格。首空游标前的格子均已占用。
 var bag: Dictionary = {}
+var _first_free := {}
 ## 部位的 id -> ItemStack
 var equipped: Dictionary = {}
 ## 快捷栏, null = 空格
@@ -130,36 +136,62 @@ var words: Array[String] = []
 var etchings: Array[Dictionary] = []
 
 func _init() -> void:
+	changed.connect(_touch_revision)
 	for t in ItemDB.tabs():
 		var row: Array[ItemStack] = []
-		row.resize(TAB_GRID.x * TAB_GRID.y)
+		row.resize(PAGE_SIZE)
 		bag[t["id"]] = row
 	quick.resize(QUICK_SIZE)
-	open_rows = ItemDB.open_rows()
 
 # ---------------------------------------------------------------- 读写一格
-## 这个格子存在吗(页 / 序号 / 部位都是对的)。锁着的行里的格子也存在, 只是放不了东西(见 is_open)
+static func page_cells(n: int) -> int:
+	return maxi(1, ceili(float(n) / PAGE_SIZE)) * PAGE_SIZE
+
+func cell_count(tab: String) -> int:
+	return bag[tab].size() if bag.has(tab) else 0
+
+## 只允许在已分配范围或其后紧接的一屏写入，不能用异常索引强制超量分配。
+func ensure_index(tab: String, index: int) -> bool:
+	if not bag.has(tab) or index < 0 or index >= cell_count(tab) + PAGE_SIZE:
+		return false
+	var row: Array[ItemStack] = bag[tab]
+	return index < row.size() or row.resize(row.size() + PAGE_SIZE) == OK
+
+## 只在整体替换一类物品（方案、排序、读档）后重置。日常放入和取出只更新游标。
+func reindex(tab: String) -> void:
+	_first_free.erase(tab)
+
+func free_index(tab: String) -> int:
+	if not bag.has(tab):
+		return -1
+	var row: Array[ItemStack] = bag[tab]
+	var cursor := mini(row.size(), int(_first_free.get(tab, 0)))
+	var index := row.find(null, cursor) if cursor < row.size() else -1
+	if index < 0:
+		index = row.size()
+		if not ensure_index(tab, index):
+			return -1
+	_first_free[tab] = index
+	return index
+
 func is_valid(ref: Ref) -> bool:
 	if ref == null:
 		return false
 	match ref.container:
 		Ref.BAG:
-			return bag.has(ref.tab) and ref.index >= 0 and ref.index < TAB_GRID.x * TAB_GRID.y
+			return ref.index >= 0 and ref.index < cell_count(ref.tab)
 		Ref.EQUIP:
 			return ItemDB.has_slot(ref.slot)
-	return ref.index >= 0 and ref.index < QUICK_SIZE
+	return ref.container == Ref.QUICK and ref.index >= 0 and ref.index < QUICK_SIZE
 
-## 这个格子开着吗: 物品栏里要不在锁着的行上(见 open_rows); 装备槽 / 快捷栏总是开着。不存在的格子是 false
 func is_open(ref: Ref) -> bool:
-	if not is_valid(ref):
-		return false
-	return ref.container != Ref.BAG or ref.index < _capacity()
+	return is_valid(ref)
 
-## 物品栏每一页现在开着几格
+## 旧调用需要一屏的大小。遍历物品使用 cell_count(tab)。
 func _capacity() -> int:
-	return mini(open_rows, TAB_GRID.y) * TAB_GRID.x
+	return PAGE_SIZE
 
-## 格子里的物品, 空格 / 锁着的格子返回 null。不存在 / 传了 null 的格子也返回 null
+## 格子里的物品，空格返回 null。不存在 / 传了 null 的格子也返回 null
 func stack_at(ref: Ref) -> ItemStack:
 	if not is_open(ref):
 		return null
@@ -171,7 +203,7 @@ func stack_at(ref: Ref) -> ItemStack:
 			return equipped.get(ref.slot)
 	return quick[ref.index]
 
-## 这个格子收不收这种物品(锁着的格子什么都不收)
+## 这个格子收不收这种物品
 func accepts(ref: Ref, def: ItemDef) -> bool:
 	if not is_open(ref) or def == null:
 		return false
@@ -185,8 +217,12 @@ func accepts(ref: Ref, def: ItemDef) -> bool:
 func _put(ref: Ref, stack: ItemStack) -> void:
 	match ref.container:
 		Ref.BAG:
+			if not ensure_index(ref.tab, ref.index):
+				return
 			var row: Array[ItemStack] = bag[ref.tab]
 			row[ref.index] = stack
+			if stack == null and ref.index < int(_first_free.get(ref.tab, 0)):
+				_first_free[ref.tab] = ref.index
 		Ref.EQUIP:
 			if stack == null:
 				equipped.erase(ref.slot)
@@ -204,7 +240,7 @@ func _take(ref: Ref, stack: ItemStack, n: int) -> void:
 
 # ---------------------------------------------------------------- 移动
 ## 把 src 里的东西挪到 dst: 目标空着就挪过去(挪 amount 个, 默认全部); 同一种可堆叠物品就合并;
-## 否则互换(各自都得能放进对方的格子)。放不下(目标是锁着的格子也算, 见 accepts)就什么都不改, 返回 false。
+## 否则互换(各自都得能放进对方的格子)。非法地址或类型不符时不修改物品，返回 false。
 func transfer(src: Ref, dst: Ref, amount := -1) -> bool:
 	var s := stack_at(src)
 	if s == null or dst == null or src.is_same(dst):
@@ -226,7 +262,7 @@ func transfer(src: Ref, dst: Ref, amount := -1) -> bool:
 			_put(dst, s)
 			_put(src, null)
 	elif s.def.stacks_with(d.def):
-		var n := mini(s.def.max_stack - d.count, amount)
+		var n := mini(s.def.stack_limit() - d.count, amount)
 		if n <= 0:
 			return false
 		d.count += n
@@ -247,8 +283,10 @@ func add(def: ItemDef, count := 1, roll_gear := false) -> int:
 		changed.emit()
 	return left
 
-## add 里不发信号的那一半
+## 非堆叠品逐件生成。可堆叠品先并入现有格子，整型余量用尽才另开一格。
 func _add_quiet(def: ItemDef, count: int, roll_gear := false) -> int:
+	if def == null or count <= 0:
+		return count
 	var left := count
 	var tab := ItemDB.tab_of(def)
 	while left > 0:
@@ -257,64 +295,53 @@ func _add_quiet(def: ItemDef, count: int, roll_gear := false) -> int:
 			break
 		var stack := stack_at(ref)
 		if stack == null:
-			var n := mini(left, def.max_stack)
+			var n := mini(left, def.stack_limit())
 			_put(ref, GearDB.generate(def) if roll_gear and GearDB.rolls_on_grant(def) else ItemStack.new(def, n))
 			left -= n
 		else:
-			var n := mini(left, def.max_stack - stack.count)
+			var n := mini(left, def.stack_limit() - stack.count)
 			stack.count += n
 			left -= n
 	return left
 
-## 把这一格东西放进物品栏(按类型进对应的那一页), 返回放下了几个(规则同 add: 先并进已有的堆, 再开新格, 一格最多一堆的上限)。
-## 整格放得下(没并过)就是这一格的对象原样挪进去——装备带着自己的强化等级 / 耐久, 调用的人手上那份引用从此就是物品栏里的那一格,
-## 不能再在它上面减个数; 放下了一部分的, 没放下的还在 stack 里(并出去的、分出去的都是新的对象)。放下了就发 changed
+## 整件转手时保留原对象和实例属性。只在同种物品合堆后需要放置余量时才拆分。
 func add_stack(stack: ItemStack) -> int:
-	if stack == null or stack.def == null:
+	if stack == null or stack.def == null or stack.count <= 0 or stack.count > stack.def.stack_limit():
 		return 0
 	var tab := ItemDB.tab_of(stack.def)
-	var start: int = stack.count
-	var left := start
-	for i in _capacity():
-		var s: ItemStack = bag[tab][i]
-		if s != null and stack.def.stacks_with(s.def) and s.count < stack.def.max_stack:
-			var n := mini(left, stack.def.max_stack - s.count)
-			s.count += n
-			left -= n
-			if left <= 0:
-				break
+	var left := stack.count
 	while left > 0:
-		var ref := _free_slot(tab)
+		var ref := room_in(tab, stack.def)
 		if ref == null:
 			break
-		var n := mini(left, stack.def.max_stack)
-		_put(ref, stack if n == start else stack.split(n))
-		left -= n
-	var taken := start - left
+		var existing := stack_at(ref)
+		if existing == null:
+			var n := mini(left, stack.def.stack_limit())
+			_put(ref, stack if n == stack.count else stack.split(n))
+			left -= n
+		else:
+			var n := mini(left, stack.def.stack_limit() - existing.count)
+			existing.count += n
+			left -= n
+	var taken := stack.count - left
 	if taken > 0:
-		RuneWords.discover(self,stack)
+		RuneWords.discover(self, stack)
 		changed.emit()
 	return taken
 
-## 这一页里能再放进一个 def 的格子: 先找还没堆满的同种物品, 再找空格(都只在开着的格子里找)。没有返回 null
 func room_in(tab: String, def: ItemDef) -> Ref:
-	if not bag.has(tab) or def == null:
+	if not bag.has(tab) or def == null or ItemDB.tab_of(def) != tab:
 		return null
-	var row: Array[ItemStack] = bag[tab]
-	for i in _capacity():
-		if row[i] != null and def.stacks_with(row[i].def) and row[i].count < def.max_stack:
-			return Ref.bag(tab, i)
+	if def.stack_limit() > 1:
+		var row: Array[ItemStack] = bag[tab]
+		for i in row.size():
+			if row[i] != null and def.stacks_with(row[i].def) and row[i].count < def.stack_limit():
+				return Ref.bag(tab, i)
 	return _free_slot(tab)
 
-## 这一页开着的格子里第一个空格; 没有返回 null
 func _free_slot(tab: String) -> Ref:
-	if not bag.has(tab):
-		return null
-	var row: Array[ItemStack] = bag[tab]
-	for i in _capacity():
-		if row[i] == null:
-			return Ref.bag(tab, i)
-	return null
+	var i := free_index(tab)
+	return Ref.bag(tab, i) if i >= 0 else null
 
 ## 右键: 把 ref 里的装备穿到它的部位上, 部位上原来有的换回这一格
 func equip_from(ref: Ref) -> bool:
@@ -323,7 +350,7 @@ func equip_from(ref: Ref) -> bool:
 		return false
 	return transfer(ref, Ref.equip(s.def.slot))
 
-## 脱下 slot 这个部位上的装备, 放进物品栏的装备页。物品栏满了就什么都不改, 返回 false
+## 脱下 slot 这个部位上的装备, 放进物品栏的装备页。需要时自动扩页
 func unequip(slot: String) -> bool:
 	var s: ItemStack = equipped.get(slot)
 	if s == null:
@@ -352,13 +379,13 @@ func count_of(id: String) -> int:
 	for row: Array[ItemStack] in bag.values():
 		for s in row:
 			if s != null and s.def.id == id:
-				n += s.count
+				n += mini(s.count, ItemStack.MAX_COUNT - n)
 	for s in quick:
 		if s != null and s.def.id == id:
-			n += s.count
+			n += mini(s.count, ItemStack.MAX_COUNT - n)
 	for s: ItemStack in equipped.values():
 		if s.def.id == id:
-			n += s.count
+			n += mini(s.count, ItemStack.MAX_COUNT - n)
 	return n
 
 ## 从物品栏 / 快捷栏里拿走 count 个 id 这种东西(先拿快捷栏里的; 身上穿着的不动): 任务收材料用。
@@ -397,7 +424,7 @@ func equipment_refs(bag_only := false) -> Array[Ref]:
 			if equipped.has(slot["id"]):
 				out.append(Ref.equip(slot["id"]))
 	var tab := ItemDB.TYPE_IDS[ItemDef.Type.EQUIPMENT]
-	for i in _capacity():
+	for i in cell_count(tab):
 		if (bag[tab] as Array[ItemStack])[i] != null:
 			out.append(Ref.bag(tab, i))
 	return out
@@ -425,7 +452,7 @@ func apply_starter(kit: Dictionary) -> void:
 		for i in mini(quick_list.size(), QUICK_SIZE):
 			var def := ItemDB.item(str(quick_list[i].get("id", "")))
 			if def != null and def.type == ItemDef.Type.CONSUMABLE:
-				quick[i] = ItemStack.new(def, mini(int(quick_list[i].get("count", 1)), def.max_stack))   # 一格最多一堆的上限(写多了 ItemDB 已经报过)
+				quick[i] = ItemStack.new(def, mini(int(quick_list[i].get("count", 1)), def.stack_limit()))   # 一格最多一堆的上限(写多了 ItemDB 已经报过)
 	# 开局带的钱(配置写错的地方 ItemDB 读的时候已经报过了)
 	if ItemDB.whole_number(kit.get("gold", 0), 0):
 		add_gold(int(kit.get("gold", 0)))
@@ -459,7 +486,7 @@ static func parse_etchings(raw: Variant, errors := PackedStringArray()) -> Array
 		out.append({"item":row.item, "id":row.id, "value":int(row.value)})
 	return out
 
-## 存档里的那一段(SaveDB 的格式): 金币、物品栏的每一页、身上的装备、快捷栏、回购列表、物品栏开了几行。
+## 存档里的那一段(SaveDB 的格式): 金币、物品栏的每一页、身上的装备、快捷栏、回购列表、紫装秘纹。
 ## 物品格只记道具的 id 和个数, 装备自己的数据(强化 / 磨损 / 红字 / 随机词条, 不是默认值的)再带着(ItemStack.to_save), 空格是 null
 func to_save() -> Dictionary:
 	var pages := {}
@@ -474,7 +501,7 @@ func to_save() -> Dictionary:
 	var bar: Array = []
 	for s in quick:
 		bar.append(null if s == null else s.to_save())
-	var out := {"gold": gold, "bag": pages, "equipped": worn, "quick": bar, "buyback": buyback.duplicate(true), "expanded": open_rows}
+	var out := {"gold": gold, "bag": pages, "equipped": worn, "quick": bar, "buyback": buyback.duplicate(true)}
 	if not words.is_empty():
 		out.words = words.duplicate()
 	if not imprints.is_empty():
@@ -483,7 +510,7 @@ func to_save() -> Dictionary:
 		out.etchings = etchings.duplicate(true)
 	return out
 
-## 把存档里的那一段套上来(SaveDB 已经校验过: 道具都在, 放的页 / 部位 / 类型都对, 锁着的格子里没有东西)。什么都不发:
+## 把存档里的那一段套上来(SaveDB 已经校验过: 道具都在, 放的页 / 部位 / 类型都对)。什么都不发:
 ## 开局套完了由 Player 统一刷新能力
 func apply_save(data: Dictionary) -> void:
 	etchings = parse_etchings(data.get("etchings", []))
@@ -495,10 +522,12 @@ func apply_save(data: Dictionary) -> void:
 	for id in data.get("imprints", []):
 		imprints[id] = true
 	gold = int(data.get("gold", 0))
-	open_rows = clampi(int(data.get("expanded", ItemDB.open_rows())), 1, TAB_GRID.y)
+	open_rows = TAB_GRID.y
 	for tab in bag:
 		var row: Array[ItemStack] = bag[tab]
 		var saved: Array = data.get("bag", {}).get(tab, [])
+		row.resize(page_cells(saved.size()))
+		reindex(tab)
 		for i in row.size():
 			row[i] = ItemStack.from_save(saved[i]) if i < saved.size() and saved[i] != null else null
 	equipped.clear()
@@ -532,45 +561,13 @@ func spend_gold(amount: int) -> bool:
 		gold_changed.emit(-amount)
 	return true
 
-## 物品栏(这种道具所在的那一页)还能再放几个这种道具: 没堆满的同种物品的余量 + 开着的空格 x 堆叠上限
+## 数量接口最多返回一个 64 位整数。背包按需扩页，询价与预览不分配格子。
 func room_for(def: ItemDef) -> int:
-	var n := 0
-	var tab := ItemDB.tab_of(def)
-	for i in _capacity():
-		var s: ItemStack = bag[tab][i]
-		if s == null:
-			n += def.max_stack
-		elif def.stacks_with(s.def):
-			n += def.max_stack - s.count
-	return n
+	return ItemStack.MAX_COUNT if def != null and bag.has(ItemDB.tab_of(def)) else 0
 
-## 这几条产物(每条 {"id", "max"})按最多个数算, 一起放不放得下: 每一种先并进物品栏里已有的堆, 余下的各开新格, 一页里要开的新格不能比那一页的空格多。
-## 不能逐种各查一遍 room_for: 两种产物都没有现成的堆、材料页只剩一格空的时候, 那一格被算了两遍、两种都放行, 第二种放不下就被悄悄丢了
 func _fits_all(outputs: Array[Dictionary]) -> bool:
-	var free := {}    # 页 -> 空着几格
-	for tab in bag:
-		var empty := 0
-		for i in _capacity():
-			if bag[tab][i] == null:
-				empty += 1
-		free[tab] = empty
-	var fresh := {}   # 页 -> 这几条产物一共要开几个新格
 	for o in outputs:
-		var def := ItemDB.item(str(o["id"]))
-		if def == null:
-			return false
-		var tab := ItemDB.tab_of(def)
-		var left := int(o["max"])
-		for i in _capacity():
-			var s: ItemStack = bag[tab][i]
-			if s != null and def.stacks_with(s.def):
-				left -= mini(left, def.max_stack - s.count)
-				if left <= 0:
-					break
-		if left > 0:
-			fresh[tab] = int(fresh.get(tab, 0)) + ceili(float(left) / float(def.max_stack))
-	for tab in fresh:
-		if int(fresh[tab]) > int(free.get(tab, 0)):
+		if room_for(ItemDB.item(str(o["id"]))) <= 0:
 			return false
 	return true
 
@@ -583,9 +580,11 @@ func buy(shop_id: String, index: int, count := 1) -> Trade:
 	var def := shop.item(index)
 	if def == null:
 		return Trade.NO_SUCH_THING
-	var total := int(shop.goods[index]["price"]) * count
-	if gold < total:
+	var unit := int(shop.goods[index]["price"])
+	@warning_ignore("integer_division")
+	if unit > 0 and count > gold / unit:
 		return Trade.NO_GOLD
+	var total := unit * count
 	if room_for(def) < count:
 		return Trade.NO_ROOM
 	_add_quiet(def, count, true)
@@ -617,6 +616,17 @@ func _bought_back(shop_id: String, index: int) -> Dictionary:
 	var list: Array = buyback.get(shop_id, [])
 	return list[index] if index >= 0 and index < list.size() and list[index] is Dictionary else {}
 
+## 回购价不超过钱包上限。乘法前先判断，极大堆叠也不会溢出。
+static func sale_total(stack: ItemStack) -> int:
+	if stack == null or stack.count <= 0:
+		return 0
+	var unit := ShopDB.sell_price(stack.def)
+	var cap := ShopDB.gold_max()
+	@warning_ignore("integer_division")
+	if unit > 0 and stack.count > cap / unit:
+		return cap
+	return unit * stack.count
+
 ## 把 ref 这一格里的东西整堆卖给商店 shop_id, 得 定价 x sell_ratio x 个数(见 ShopDB.sell_price), 记进这家商店的回购列表。
 ## 只收物品栏 / 快捷栏里的(穿在身上的先脱下来)和商店收的(定价不是 0): 别的什么都不改, 返回 CANNOT_SELL
 func sell(shop_id: String, ref: Ref) -> Trade:
@@ -625,7 +635,7 @@ func sell(shop_id: String, ref: Ref) -> Trade:
 	var stack := stack_at(ref)
 	if stack == null or ref.container == Ref.EQUIP:
 		return Trade.CANNOT_SELL
-	var total := ShopDB.sell_price(stack.def) * stack.count
+	var total := sale_total(stack)
 	if total <= 0:
 		return Trade.CANNOT_SELL
 	# 先记进回购列表再成交(理由同 buy_back): 东西离开格子、金币到账的时候界面跟着信号重画, 列表得已经记上这一条
@@ -742,30 +752,34 @@ func sort_tab(tab: String) -> void:
 		return
 	var row: Array[ItemStack] = bag[tab]
 	var whole: Array[ItemStack] = []
-	var totals := {}
-	for i in _capacity():
-		var s := row[i]
-		if s == null:
+	var stacks := {}
+	for item in row:
+		if item == null:
 			continue
-		if s.def.max_stack > 1:
-			totals[s.def.id] = int(totals.get(s.def.id, 0)) + s.count
-		else:
-			whole.append(s)
+		if item.def.stack_limit() == 1:
+			whole.append(item)
+			continue
+		var list: Array = stacks.get_or_add(item.def.id, [])
+		var left := item.count
+		if not list.is_empty():
+			var last: ItemStack = list.back()
+			var merged := mini(left, item.def.stack_limit() - last.count)
+			last.count += merged
+			left -= merged
+		if left > 0:
+			list.append(ItemStack.new(item.def, left))
 	var defs: Array[ItemDef] = []
-	for id in totals:
+	for id in stacks:
 		defs.append(ItemDB.item(id))
 	defs.sort_custom(_sort_order)
 	whole.sort_custom(_sort_stacks)
 	var out: Array[ItemStack] = []
 	for def in defs:
-		var left: int = totals[def.id]
-		while left > 0:
-			var n := mini(left, def.max_stack)
-			out.append(ItemStack.new(def, n))
-			left -= n
+		out.append_array(stacks[def.id])
 	out.append_array(whole)
 	for i in row.size():
 		row[i] = out[i] if i < out.size() else null
+	reindex(tab)
 	changed.emit()
 
 ## 整件挪的那几格谁先谁后: 先按道具(_sort_order), 同一种里强化高的在前、耐久多的在前
@@ -1016,7 +1030,7 @@ func _has_materials(materials: Dictionary) -> bool:
 func _pay(cost: Dictionary) -> void:
 	var tab := ItemDB.TYPE_IDS[ItemDef.Type.MATERIAL]
 	var materials: Dictionary = cost["materials"]
-	for i in _capacity():
+	for i in cell_count(tab):
 		var s: ItemStack = bag[tab][i]
 		if s == null or not materials.has(s.def.id) or int(materials[s.def.id]) <= 0:
 			continue
@@ -1072,16 +1086,9 @@ func set_affix_lock(ref: Ref, index: int, locked: bool) -> bool:
 func affix_reroll_cost(ref: Ref) -> Dictionary:
 	return GearDB.affix_reroll_cost(stack_at(ref).def) if stack_at(ref) != null else {"gold": 0, "materials": {}}
 
-# ---------------------------------------------------------------- 物品栏扩充
-## 物品栏还有锁着的行吗(扩展券还用得上)
+## 旧版扩展券不再消耗。保留调用接口供已有道具效果查询。
 func can_expand() -> bool:
-	return open_rows < TAB_GRID.y
+	return false
 
-## 每一页多开 n 行(扩展券的效果)。都开满了什么都不改, 返回 false
-func expand_rows(n: int) -> bool:
-	var rows := clampi(open_rows + maxi(n, 0), 1, TAB_GRID.y)
-	if rows == open_rows:
-		return false
-	open_rows = rows
-	changed.emit()
-	return true
+func expand_rows(_n: int) -> bool:
+	return false

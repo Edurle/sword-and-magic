@@ -308,9 +308,9 @@ static func _parse_drop(t: Table, e, where: String) -> void:
 	else:
 		problem = "count 要是一个 >= 1 的整数, 或者 [最少, 最多]"
 	# 一堆不能超过物品的堆叠上限(装备是 1): 超了夹到上限
-	if problem == "" and def != null and max_n > def.max_stack:
-		problem = "count 最多 %d 超过了它的堆叠上限 %d" % [max_n, def.max_stack]
-		max_n = def.max_stack
+	if problem == "" and def != null and max_n > def.stack_limit():
+		problem = "count 最多 %d 超过了它的堆叠上限 %d" % [max_n, def.stack_limit()]
+		max_n = def.stack_limit()
 		min_n = mini(min_n, max_n)
 	if problem != "":
 		_fail("%s 的 %s: '%s'" % [label, problem, str(c)])

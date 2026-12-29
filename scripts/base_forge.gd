@@ -25,7 +25,7 @@ static func _cost(row: Variant) -> Dictionary:
 	for key: Variant in row.materials:
 		var def := ItemDB.item(key) if key is String else null
 		if def == null or def.type != ItemDef.Type.MATERIAL or not ItemDB.whole_number(row.materials[key],1) \
-				or row.materials[key] > def.max_stack * Inventory.TAB_GRID.x * Inventory.TAB_GRID.y:
+				or row.materials[key] > ItemStack.SAFE_COUNT:
 			return {}
 		materials[key] = int(row.materials[key])
 	return {"gold":int(row.gold),"materials":materials}

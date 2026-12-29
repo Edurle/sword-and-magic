@@ -98,8 +98,9 @@ static func plan(inv: Inventory, gear: Dictionary, level: int) -> Dictionary:
 		if gear.has(slot):
 			continue
 		var index := bag.find(null)
-		if not inv.is_open(Inventory.Ref.bag(TAB, index)):
-			return _failed("space", inv.equipped[slot].def.id)
+		if index < 0:
+			index = bag.size()
+			bag.resize(index + Inventory.PAGE_SIZE)
 		bag[index] = inv.equipped[slot]
 		changes += 1
 	return {"ok": true, "reason": "", "item": "", "changes": changes, "bag": bag, "equipped": equipped}
@@ -108,4 +109,5 @@ static func install(inv: Inventory, preview: Dictionary) -> void:
 	if not preview.get("ok", false) or preview.changes == 0:
 		return
 	inv.bag[TAB].assign(preview.bag)
+	inv.reindex(TAB)
 	inv.equipped.assign(preview.equipped)

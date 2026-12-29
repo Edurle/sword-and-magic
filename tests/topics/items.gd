@@ -113,13 +113,13 @@ func _test_items_config() -> void:
 	var faults := ItemDB.errors
 	var kit_inv := Inventory.new()
 	kit_inv.apply_starter(ItemDB.starter())
-	_check(faults.size() == 6 and _reports(faults, "道具 'neg_price': price 要是一个 >= 0 的整数") and ItemDB.item("neg_price").price == 0
+	_check(faults.size() == 5 and _reports(faults, "道具 'neg_price': price 要是一个 >= 0 的整数") and ItemDB.item("neg_price").price == 0
 		and _reports(faults, "道具 'typo_price' 里有不认识的字段 'prize'") and _reports(faults, "道具 'word_stat': 属性 'atk' 的值要是一个数")
 		and ItemDB.item("word_stat").stats == {"def": 2.0} and _reports(faults, "道具 'slot_on_potion' 里有不认识的字段 'slot'"),
 		"VALIDATION: a negative price, a misspelt field, a stat whose value is not a number and a field of the wrong type are each reported; the price falls back to 0 and the broken stat is left out  [%d] %s" % [faults.size(), str(faults)])
-	_check(_reports(faults, "开局礼包: 快捷栏里 'tiny_stack' 给了 9 个, 一格最多放 3 个") and _reports(faults, "开局礼包: 快捷栏只有 6 格, starter.quick 写了 8 项")
-		and kit_inv.stack_at(Inventory.Ref.quick(0)).count == 3 and kit_inv.stack_at(Inventory.Ref.quick(5)) != null,
-		"VALIDATION: the starter kit's quick bar takes no more of an item than one stack holds and no more entries than it has slots - both are reported and the surplus is not handed out")
+	_check(not _reports(faults, "快捷栏里 'tiny_stack'") and _reports(faults, "开局礼包: 快捷栏只有 6 格, starter.quick 写了 8 项")
+		and kit_inv.stack_at(Inventory.Ref.quick(0)).count == 9 and kit_inv.stack_at(Inventory.Ref.quick(5)) != null,
+		"VALIDATION: the starter kit keeps the whole stack and reports entries beyond the six quick slots")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
 	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == ids.size(), "VALIDATION: the real config loads again after that one")
@@ -304,15 +304,15 @@ func _test_inventory() -> void:
 	var ring := ItemDB.item("copper_ring")
 	var jelly := ItemDB.item("slime_jelly")
 
-	# 堆叠: 同种物品并成一格, 到了上限另开一格; 放不下的返回剩下的个数
+	# 堆叠: 同种物品并成一格, 旧配置只标识可否堆叠
 	potion.max_stack = 3
 	var inv := Inventory.new()
-	_check(inv.add(potion, 7) == 0 and _counts(inv, "consumable") == [3, 3, 1], "ADD: stackable items share a slot and split at max_stack  %s" % [_counts(inv, "consumable")])
+	_check(inv.add(potion, 7) == 0 and _counts(inv, "consumable") == [7], "ADD: an entire stack fits past the old max_stack")
 	potion.max_stack = ItemDB.DEFAULT_STACK
-	_check(inv.add(potion, 5) == 0 and _counts(inv, "consumable") == [8, 3, 1], "ADD: more of the same go into the stacks that have room")
+	_check(inv.add(potion, 5) == 0 and _counts(inv, "consumable") == [12], "ADD: more of the same join the original stack")
 	inv = Inventory.new()
-	_check(inv.add(jelly, 18 * 999 + 5) == 5 and inv.count_of("slime_jelly") == 18 * 999, "ADD: what does not fit stays out (the leftover is returned; 3 rows of 6 slots are open)")
-	_check(inv.add(jelly, 1) == 1 and inv.add(sword) == 0 and inv.count_of("iron_sword") == 1, "ADD: a full tab refuses more, each type has its own tab")
+	_check(inv.add(jelly, 18 * 999 + 5) == 0 and inv.count_of("slime_jelly") == 18 * 999 + 5, "ADD: a batch larger than the former tab capacity fits")
+	_check(inv.add(jelly, 1) == 0 and inv.add(sword) == 0 and inv.count_of("iron_sword") == 1, "ADD: both tabs still accept items")
 
 	# 能放什么
 	_check(not inv.accepts(Inventory.Ref.bag("material", 0), potion) and inv.accepts(Inventory.Ref.bag("consumable", 0), potion), "ACCEPT: each tab takes only its own type")
@@ -329,11 +329,11 @@ func _test_inventory() -> void:
 	potion.max_stack = 5
 	inv = Inventory.new()
 	inv.add(potion, 8)
-	_check(inv.transfer(Inventory.Ref.bag("consumable", 1), Inventory.Ref.quick(0)) and inv.quick[0].count == 3, "MOVE: onto the quick bar")
-	_check(inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(0)) and inv.quick[0].count == 5 and inv.stack_at(Inventory.Ref.bag("consumable", 0)).count == 3,
-		"MOVE: merging onto a stack stops at max_stack and leaves the rest where it was")
+	_check(inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(0), 3) and inv.quick[0].count == 3, "MOVE: onto the quick bar")
+	_check(inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(0), 3) and inv.quick[0].count == 6 and inv.stack_at(Inventory.Ref.bag("consumable", 0)).count == 2,
+		"MOVE: quick slots merge past the old max_stack and leave unselected items where they were")
 	potion.max_stack = ItemDB.DEFAULT_STACK
-	_check(inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(1), 2) and inv.quick[1].count == 2 and inv.stack_at(Inventory.Ref.bag("consumable", 0)).count == 1,
+	_check(inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(1), 1) and inv.quick[1].count == 1 and inv.stack_at(Inventory.Ref.bag("consumable", 0)).count == 1,
 		"MOVE: a given amount moves part of a stack")
 	inv = Inventory.new()
 	inv.add(sword)
@@ -363,13 +363,12 @@ func _test_inventory() -> void:
 	_check(not inv.equip_from(Inventory.Ref.equip("ring")) and not inv.equip_from(Inventory.Ref.bag("consumable", 0)), "EQUIP: nothing to equip -> false")
 	_check(inv.unequip("ring") and not inv.equipped.has("ring") and inv.stack_at(Inventory.Ref.bag("equipment", 0)).def == ring, "UNEQUIP: comes off into the first free bag slot")
 	_check(not inv.unequip("ring"), "UNEQUIP: nothing on that slot -> false")
-	while inv.add(sword) == 0:
-		pass   # 把装备页填满
-	_check(inv.count_of("iron_sword") == 17, "SETUP: the equipment tab is full (17 swords and the ring fill its 18 open slots)")
+	inv.add(sword, 22)
+	_check(inv.count_of("iron_sword") == 23 and inv.cell_count("equipment") == 24, "SETUP: 23 swords and the ring fill the first page")
 	_check(inv.equip_from(Inventory.Ref.bag("equipment", 0)), "UNEQUIP: setup - the ring goes back on, freeing one bag slot")
 	inv.add(sword)
-	_check(not inv.unequip("ring") and inv.equipped.has("ring") and inv.count_of("iron_sword") == 18 and inv.count_of("copper_ring") == 1,
-		"UNEQUIP: with a full bag the gear stays on (nothing is lost)")
+	_check(inv.unequip("ring") and not inv.equipped.has("ring") and inv.count_of("iron_sword") == 24 and inv.stack_at(Inventory.Ref.bag("equipment", 24)).def == ring,
+		"UNEQUIP: the ring moves to the next page when the first is full")
 
 	# 消耗一个
 	inv = Inventory.new()
@@ -509,8 +508,8 @@ func _test_gear_config() -> void:
 	# 商店的服务、套装、扩展券、物品栏一开始开几行
 	var store := ShopDB.shop("general_store")
 	var forge := ShopDB.shop("forge")
-	_check(store.offers("repair") and not store.offers("enhance") and not store.offers("disassemble") and forge.services == ["repair", "enhance", "disassemble", "reroll", "imprint"] and ItemDB.open_rows() == 3,
-		"GEAR CONFIG: the general store repairs, the forge repairs, reinforces, disassembles and rerolls; three of the four inventory rows start open")
+	_check(store.offers("repair") and not store.offers("enhance") and not store.offers("disassemble") and forge.services == ["repair", "enhance", "disassemble", "reroll", "imprint"] and ItemDB.open_rows() == 4,
+		"GEAR CONFIG: the general store repairs, the forge repairs, reinforces, disassembles and rerolls; all four inventory rows start open")
 	var set := ItemDB.item_set("scout")
 	_check(ItemDB.sets().size() == 11 and set != null and set.display_name == "Scout's Kit" and set.items.size() == 2 and set.items.has(jacket) and set.items.has(badge)
 		and jacket.set_id == "scout" and badge.set_id == "scout" and sword.set_id == "" and set.active(0).is_empty() and set.active(1).is_empty() and set.active(2).size() == 1 and set.active(9).size() == 1
@@ -626,7 +625,7 @@ func _test_gear_config() -> void:
 		% str([ItemDB.sets().map(func(s: ItemDB.ItemSet) -> String: return s.id), ItemDB.item_set("keys").bonuses if ItemDB.item_set("keys") != null else []]))
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.open_rows() == 3, "GEAR VALIDATION: the real items load again after the broken ones")
+	_check(ItemDB.errors.is_empty() and ItemDB.open_rows() == 4, "GEAR VALIDATION: the real items load again after the broken ones")
 	# 开 0 行和开太多一样是写坏了(否则一页一格都放不了): 真正的配置只改这一个数, 其余照读
 	var items_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
 	items_data["inventory"]["open_rows"] = 0
@@ -638,7 +637,7 @@ func _test_gear_config() -> void:
 		"GEAR VALIDATION: open_rows 0 is as unusable as a count past the tab - reported, and every row is open  %s" % str(bad))
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.open_rows() == 3, "GEAR VALIDATION: the real items load again after the zero")
+	_check(ItemDB.errors.is_empty() and ItemDB.open_rows() == 4, "GEAR VALIDATION: the real items load again after the zero")
 
 	# shops.json: 服务只认识三种, 写了两遍的不要
 	ShopDB._reset()
@@ -685,25 +684,24 @@ func _test_gear_rules() -> void:
 	_check(fresh.is_broken() and fresh.durability_shown() == 0 and fresh.durability_lost() == 24 and back.to_save() == {"id": "iron_sword", "count": 1, "plus": 3, "durability": 20.5},
 		"INSTANCE: at 0 the piece is worn out; a rebuilt stack saves only what is not the default")
 
-	# ---- 物品栏的行: 一页 6 x 4 格, 开局开着 3 行, 第 4 行锁着; 扩展券开
+	# ---- 每页 6 x 4 格全部可用, 按需增页
 	var inv := Inventory.new()
-	var last_open := Inventory.Ref.bag("equipment", 17)
-	var locked := Inventory.Ref.bag("equipment", 18)
-	_check(inv.open_rows == 3 and inv.is_valid(locked) and inv.is_open(last_open) and not inv.is_open(locked) and inv.stack_at(locked) == null
-		and not inv.accepts(locked, sword) and not inv.accepts(Inventory.Ref.bag("consumable", 18), jelly) and not inv.is_open(Inventory.Ref.bag("equipment", 99)),
-		"ROWS: the fourth row of every page exists but is locked - nothing can be read from or put into it")
+	var last_open := Inventory.Ref.bag("equipment", 23)
+	var fourth := Inventory.Ref.bag("equipment", 18)
+	_check(inv.open_rows == 4 and inv.is_valid(fourth) and inv.is_open(last_open) and inv.is_open(fourth) and inv.stack_at(fourth) == null
+		and inv.accepts(fourth, sword) and not inv.accepts(Inventory.Ref.bag("consumable", 18), jelly) and not inv.is_open(Inventory.Ref.bag("equipment", 99)),
+		"ROWS: the fourth row is open on every tab and still enforces item type")
 	var left := inv.add(sword, 30)
-	_check(left == 12 and inv.count_of("iron_sword") == 18 and inv.room_for(sword) == 0 and inv.stack_at(last_open) != null and inv.add_stack(ItemStack.new(sword)) == 0,
-		"ROWS: a tab holds only its open slots (18): 30 swords leave 12 outside, and a stack from the ground stays out too")
+	_check(left == 0 and inv.count_of("iron_sword") == 30 and inv.room_for(sword) > 0 and inv.stack_at(last_open) != null and inv.add_stack(ItemStack.new(sword)) == 1 and inv.cell_count("equipment") == 48,
+		"ROWS: thirty swords and a ground stack fit on two pages")
 	inv = Inventory.new()
 	inv.add(sword, 2)
-	_check(not inv.transfer(Inventory.Ref.bag("equipment", 0), locked) and inv.stack_at(Inventory.Ref.bag("equipment", 0)) != null, "ROWS: nothing moves into a locked slot")
+	_check(inv.transfer(Inventory.Ref.bag("equipment", 0), fourth) and inv.stack_at(Inventory.Ref.bag("equipment", 0)) == null, "ROWS: move directly into the fourth row")
 	inv.changed.connect(count_changes)
-	_check(inv.expand_rows(1) and inv.open_rows == 4 and inv.is_open(locked) and changes[0] == 1 and inv.transfer(Inventory.Ref.bag("equipment", 0), locked) and inv.stack_at(locked).def == sword,
-		"ROWS: an expansion opens the next row (one changed) and the row takes items from then on")
-	_check(not inv.expand_rows(1) and inv.open_rows == 4 and changes[0] == 2 and not inv.can_expand() and not inv.expand_rows(-2), "ROWS: with every row open there is nothing left to expand - a ticket does nothing and changes nothing")
-	inv.open_rows = 2
-	_check(inv.expand_rows(9) and inv.open_rows == 4 and changes[0] == 3, "ROWS: opening several rows at once stops at the tab's last row")
+	_check(inv.transfer(fourth, Inventory.Ref.bag("equipment", 0)) and changes[0] == 1 and inv.stack_at(fourth) == null,
+		"ROWS: moving back from the fourth row sends one change")
+	_check(not inv.expand_rows(1) and inv.open_rows == 4 and changes[0] == 1 and not inv.can_expand() and not inv.expand_rows(-2), "ROWS: tickets do nothing and change nothing")
+	_check(not inv.expand_rows(9) and inv.open_rows == 4 and changes[0] == 1 and inv.cell_count("equipment") == 24, "ROWS: a large ticket never allocates empty pages")
 
 	# ---- 磨损: 打中一下武器磨 0.2, 被打中一下五件防具各磨 0.5; 磨到 0 属性失效
 	inv = Inventory.new()
@@ -887,7 +885,7 @@ func _test_gear_rules() -> void:
 	GearDB.ensure_loaded()
 	_check(GearDB.errors.is_empty() and GearDB.max_plus("weapon") == 13, "ENHANCE: the real rules load again after the small table")
 
-	# ---- 分解: 只收物品栏里的装备; 放不下每一种产物"最多个数"就不拆
+	# ---- 分解: 只收物品栏里的装备, 材料页按需增长
 	inv = Inventory.new()
 	inv.apply_starter(ItemDB.starter())
 	inv.changed.connect(count_changes)
@@ -897,38 +895,31 @@ func _test_gear_rules() -> void:
 	var g: Dictionary = r["got"]
 	_check(int(r["result"]) == Inventory.Forge.CANNOT and g.is_empty() and int(inv.disassemble(Inventory.Ref.bag("material", 0))["result"]) == Inventory.Forge.CANNOT
 		and inv.stack_at(sr) != null and changes[0] == 0, "DISASSEMBLE: only gear in the bag can be taken apart - not what is worn, not materials")
-	jelly.max_stack = 2
-	while inv.add(jelly, 2) == 0:
-		pass   # 把材料页塞满
+	for i in Inventory.PAGE_SIZE:
+		inv._put(Inventory.Ref.bag("material", i), ItemStack.new(jelly, 2))
 	changes[0] = 0
 	r = inv.disassemble(sr)
-	_check(int(r["result"]) == Inventory.Forge.NO_ROOM and inv.stack_at(sr) != null and r["got"].is_empty() and changes[0] == 0, "DISASSEMBLE: with the materials page full nothing is taken apart (NO_ROOM)")
-	jelly.max_stack = ItemDB.DEFAULT_STACK
+	_check(int(r["result"]) == Inventory.Forge.OK and inv.stack_at(sr) == null and r["got"].size() == 2 and changes[0] == 1
+		and inv.cell_count("material") == 48 and inv.count_of("iron_scrap") == r["got"]["iron_scrap"] and inv.count_of("element_shard") == r["got"]["element_shard"],
+		"DISASSEMBLE: both materials land on a new page with a single notification")
+	inv._put(sr, ItemStack.new(sword))
 	scrap.max_stack = 2
-	inv.take(Inventory.Ref.bag("material", 3))   # 腾出两格: 废铁片这样最多放得下 4 个
-	inv.take(Inventory.Ref.bag("material", 4))
-	r = inv.disassemble(sr)
-	_check(int(r["result"]) == Inventory.Forge.NO_ROOM and inv.stack_at(sr) != null, "DISASSEMBLE: there must be room for the most a line can give - room for 4 scrap is not enough for up to 10")
-	# 只剩一格空、两种产物都没有现成的堆: 逐种各查一遍放不放得下会把这同一格算两遍(两种都放行), 第二种放不下就悄悄丢了——合起来算, 不拆
-	var shard := ItemDB.item("element_shard")
-	for i in inv._capacity():
-		var ref := Inventory.Ref.bag("material", i)
-		var st: ItemStack = inv.stack_at(ref)
-		if st != null and (st.def == scrap or st.def == shard):
-			inv.take(ref)
-			inv.add(jelly, 2)   # 换成胶: 两种产物都没有自己的堆
-	jelly.max_stack = 2
-	inv.add(jelly, 2)   # 两格空里塞回去一格
-	jelly.max_stack = ItemDB.DEFAULT_STACK
 	var n_scrap := inv.count_of("iron_scrap")
-	var n_shard := inv.count_of("element_shard")
+	r = inv.disassemble(sr)
+	_check(int(r["result"]) == Inventory.Forge.OK and inv.stack_at(sr) == null and inv.count_of("iron_scrap") == n_scrap + int(r["got"]["iron_scrap"])
+		and inv.stack_at(Inventory.Ref.bag("material", 24)).count == inv.count_of("iron_scrap"), "DISASSEMBLE: more scrap joins the same stack past the old limit")
+	scrap.max_stack = ItemDB.DEFAULT_STACK
+	inv = Inventory.new()
+	inv.apply_starter(ItemDB.starter())
+	inv.changed.connect(count_changes)
+	for i in Inventory.PAGE_SIZE - 1:
+		inv._put(Inventory.Ref.bag("material", i), ItemStack.new(jelly, 2))
 	changes[0] = 0
 	r = inv.disassemble(sr)
-	_check(int(r["result"]) == Inventory.Forge.NO_ROOM and r["got"].is_empty() and inv.stack_at(sr) != null and changes[0] == 0
-		and n_scrap == 0 and n_shard == 0 and inv.count_of("iron_scrap") == n_scrap and inv.count_of("element_shard") == n_shard,
-		"DISASSEMBLE: one free slot and no stack of either material yet - both lines would have been counted against that same slot, so nothing is taken apart (NO_ROOM)")
-	inv.take(Inventory.Ref.bag("material", 1))   # 再腾出一格: 下面这一次两种产物各占一格
-	scrap.max_stack = ItemDB.DEFAULT_STACK
+	_check(int(r["result"]) == Inventory.Forge.OK and changes[0] == 1 and inv.cell_count("material") == 48
+		and inv.count_of("iron_scrap") == r["got"]["iron_scrap"] and inv.count_of("element_shard") == r["got"]["element_shard"],
+		"DISASSEMBLE: one free cell on the first page and two new materials span the page boundary without loss")
+	inv._put(sr, ItemStack.new(sword))
 	changes[0] = 0
 	var scrap0 := inv.count_of("iron_scrap")
 	var shard0 := inv.count_of("element_shard")
@@ -1068,27 +1059,24 @@ func _test_gear_battle() -> void:
 	_check(player.try_pick_up() and inv.stack_at(Inventory.Ref.bag("equipment", 4)) == dropped and dropped.plus == 3 and dropped.durability == 11.0 and _ground(world).is_empty(),
 		"PICKUP: a +3, 11/24 sword lying on the ground comes into the bag as that very stack")
 
-	# ---- 扩展券: 快捷栏上用掉, 物品栏每一页多开一行, 窗口里第 4 行的格子跟着解锁
+	# 旧背包券可以留作纪念，不再消耗。容量随实物自动扩页。
 	var items: CanvasLayer = main.get_node("ItemUI")
 	var used: Array = []
 	player.item_used.connect(func(def: ItemDef, _result: Dictionary) -> void: used.append(def.id))
 	inv.add(ItemDB.item("bag_ticket"))
-	_check(inv.open_rows == 3 and items.slot_view(Inventory.Ref.bag("equipment", 18)).locked and not items.slot_view(Inventory.Ref.bag("equipment", 17)).locked
-		and not items.slot_view(Inventory.Ref.equip("weapon")).locked, "EXPAND: the fourth row's slots are locked at first")
-	var opened_slot: ItemSlot = items.slot_view(Inventory.Ref.bag("equipment", 18))
-	var locked_bg := opened_slot._background()
-	_check(inv.transfer(_ref_of(inv, "bag_ticket"), Inventory.Ref.quick(1)), "EXPAND: setup - a ticket goes onto the quick bar")
+	var first_page := Inventory.Ref.bag("equipment", 23)
+	_check(inv.cell_count("equipment") == 24 and inv.is_open(first_page) and not items.slot_view(first_page).locked,
+		"BAG: all 24 cells are already open without a ticket")
+	_check(inv.transfer(_ref_of(inv, "bag_ticket"), Inventory.Ref.quick(1)), "BAG: an old ticket can still be moved onto the quick bar")
 	await _press("quick_2")
-	_check(inv.open_rows == 4 and inv.count_of("bag_ticket") == 0 and inv.stack_at(Inventory.Ref.quick(1)) == null and used == ["bag_ticket"] and _floating(main, "Inventory expanded")
-		and not items.slot_view(Inventory.Ref.bag("equipment", 18)).locked and inv.stack_at(Inventory.Ref.bag("equipment", 18)) == null,
-		"EXPAND: using a ticket from the quick bar opens the fourth row of every page, uses the ticket up and says so over the character")
-	_check(locked_bg == opened_slot._locked_bg and opened_slot._background() == opened_slot._bg and opened_slot._bg.bg_color == opened_slot.OPEN_BG,
-		"EXPAND: a slot that was locked goes back to the ordinary background once its row is open (it used to keep the locked one's darker colour)")
-	inv.add(ItemDB.item("bag_ticket"))
-	inv.transfer(_ref_of(inv, "bag_ticket"), Inventory.Ref.quick(1))
-	used.clear()
-	await _press("quick_2")
-	_check(inv.open_rows == 4 and inv.count_of("bag_ticket") == 1 and used.is_empty() and inv.stack_at(Inventory.Ref.quick(1)) != null, "EXPAND: with every row open a ticket does nothing and is not used")
+	_check(inv.count_of("bag_ticket") == 1 and inv.stack_at(Inventory.Ref.quick(1)) != null and used.is_empty()
+		and not _floating(main, "Inventory expanded"), "BAG: old tickets are no longer consumed or reported as expansion")
+	var last_view: ItemSlot = items.slot_view(first_page)
+	_check(last_view._background() == last_view._bg and last_view._bg.bg_color == last_view.OPEN_BG,
+		"BAG: the last cell uses the normal background")
+	inv.add(ItemDB.item("training_sword"), 24)
+	_check(inv.cell_count("equipment") == 48 and items._pages == 2 and items.slot_view(first_page) == last_view,
+		"BAG: extra equipment creates another page automatically while the current page keeps its controls")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 消耗品的效果: 规则
@@ -1347,24 +1335,24 @@ func _test_gear_ui() -> void:
 	var at := func(ref: Inventory.Ref) -> Vector2:
 		return items.slot_view(ref).get_global_rect().get_center()
 
-	# ---- 锁着的行
+	# ---- 每类背包四行都可用
 	await _mouse_move(OUTSIDE)
 	await _press("toggle_inventory")
-	var locked := Inventory.Ref.bag("equipment", 18)
-	_check(items.is_open() and items.slot_view(locked).locked and not items.slot_view(Inventory.Ref.bag("equipment", 17)).locked
-		and not items.slot_view(Inventory.Ref.equip("weapon")).locked, "UI: the inventory window draws the gear page's fourth row as locked")
+	var fourth := Inventory.Ref.bag("equipment", 18)
+	_check(items.is_open() and not items.slot_view(fourth).locked and not items.slot_view(Inventory.Ref.bag("equipment", 23)).locked
+		and not items.slot_view(Inventory.Ref.equip("weapon")).locked, "UI: the entire gear page is open immediately")
 	await _mouse_click(items._tab_buttons[2].get_global_rect().get_center())
-	_check(items.slot_view(Inventory.Ref.bag("material", 18)).locked and not items.slot_view(Inventory.Ref.bag("material", 17)).locked and items.slot_view(locked) == null,
-		"UI: the materials page's fourth row is locked too (only the shown page has slots)")
+	_check(not items.slot_view(Inventory.Ref.bag("material", 18)).locked and not items.slot_view(Inventory.Ref.bag("material", 23)).locked and items.slot_view(fourth) == null,
+		"UI: all material cells are open and only the current tab has a slot mapping")
 	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())
-	var locked_at: Vector2 = at.call(locked)
-	await _mouse_move(locked_at)
-	_check(tooltip.visible and items._tt_name.text == "Locked" and items._tt_kind.text == "Use a Bag Expansion Ticket to open this row" and items._tt_hint.text == ""
-		and items._tt_price.text == "" and not items._tt_stats.visible and not items._tt_durability.visible and items._tt_desc.text == "", "UI: hovering a locked slot says how to open the row and nothing else")
-	await _mouse_click(locked_at)
-	await _mouse_click(locked_at, MOUSE_BUTTON_RIGHT)
-	_check(items.hand() == null and not items.confirm_open() and inv.stack_at(locked) == null, "UI: clicking a locked slot does nothing - nothing is picked up, no dialog opens")
-	_check(items._slot_at(locked_at) == null and items._slot_at(at.call(Inventory.Ref.bag("equipment", 17))) != null, "UI: a locked slot is not found by position, so nothing can be dropped onto it")
+	var empty_at: Vector2 = at.call(fourth)
+	await _mouse_move(empty_at)
+	_check(not tooltip.visible, "UI: hovering an empty fourth row does not offer an expansion ticket")
+	await _mouse_click(empty_at)
+	await _mouse_click(empty_at, MOUSE_BUTTON_RIGHT)
+	_check(items.hand() == null and not items.confirm_open() and inv.stack_at(fourth) == null, "UI: clicking an empty cell does not pick up an item")
+	_check(items._slot_at(empty_at) == items.slot_view(fourth) and items._slot_at(at.call(Inventory.Ref.bag("equipment", 17))) != null,
+		"UI: empty cells on every row are valid drop targets")
 
 	# ---- 提示框: 耐久 / 强化 / 磨损
 	var weapon := Inventory.Ref.equip("weapon")
@@ -1644,27 +1632,24 @@ func _test_gear_ui() -> void:
 		and shop_ui.status_text() == "Disassembled  ·  got %d Elemental Shard" % (inv.count_of("element_shard") - shards_before),
 		"SHOP UI: confirming takes the rare blade apart - 7-10 elemental shards (a Lv.6 rare piece), and the status line names them")
 	inv.add(ItemDB.item("knight_blade"))
-	var jelly := ItemDB.item("slime_jelly")
-	jelly.max_stack = 2
-	while inv.add(jelly, 2) == 0:
-		pass   # 把材料页塞满
-	jelly.max_stack = ItemDB.DEFAULT_STACK
-	var shard := ItemDB.item("element_shard")
-	shard.max_stack = 2   # 没有空格、已有的那堆按这个上限也放不下 10 个
+	inv.add(ItemDB.item("slime_jelly"), 99999)
+	shards_before = inv.count_of("element_shard")
 	kb = row_of.call("knight_blade")
 	await click_row.call(kb)
 	await _mouse_click(shop_ui.confirm_yes().get_global_rect().get_center())
 	await _step(1)
-	_check(inv.count_of("knight_blade") == 1 and shop_ui.status_text() == "Not enough room in the inventory",
-		"SHOP UI: when the bag cannot hold what the piece would give, it stays whole and the status line says so")
-	shard.max_stack = ItemDB.DEFAULT_STACK
+	_check(inv.count_of("knight_blade") == 0 and inv.count_of("element_shard") >= shards_before + 7 and inv.count_of("slime_jelly") >= 99999,
+		"SHOP UI: disassembly still grants its full output past the former material capacity")
+	inv.add(ItemDB.item("knight_blade"))
+	await _step(3)
 	# 没配产物表的稀有度不列(真正的配置里每种都有: 这里喂一份只有稀有装备有产物表的小表), 重新开这一页
 	GearDB._reset()
 	GearDB._parse({"disassemble": {"rare": [{"id": "element_shard", "count": [7, 10], "per_level": 1}]}})
 	GearDB._loaded = true
 	await _mouse_click(tab_button.call(3))
+	await _step(3)
 	await _mouse_click(tab_button.call(5))
-	await _step(1)
+	await _step(3)
 	var rare_rows := 0
 	for ref in inv.equipment_refs(true):
 		if inv.stack_at(ref).def.rarity == "rare":
@@ -2347,25 +2332,23 @@ func _test_drops_pickup() -> void:
 	GroundItem.place(world, arena, _at(main, Vector2(640, 464)), ItemStack.new(jelly))
 	await _press("pick_up")
 	_check(not floats.call("Slime Jelly"), "PICKUP: common loot goes into the bag silently")
-	# 物品栏满了: 能放多少拿多少, 剩下的留在地上, 提示物品栏满
+	# 材料页满时, 同名并堆, 新物品自动增页
 	jelly.max_stack = 2
-	while inv.add(jelly, 2) == 0:
-		pass   # 把材料页塞满
+	for i in Inventory.PAGE_SIZE:
+		inv._put(Inventory.Ref.bag("material", i), ItemStack.new(jelly, 2))
 	var full: int = inv.count_of("slime_jelly")
 	var pile := GroundItem.place(world, arena, _at(main, Vector2(640, 464)), ItemStack.new(jelly, 5))
 	await _press("pick_up")
-	_check(is_instance_valid(pile) and pile.stack.count == 5 and events.back() == ["slime_jelly", 0, 5] and floats.call("Inventory full"),
-		"PICKUP: with a full bag nothing is taken, the pile stays and the player is told the bag is full")
-	inv.take(Inventory.Ref.bag("material", 1))   # 腾出一格(能放 2 个)
+	_check(not is_instance_valid(pile) and events.back() == ["slime_jelly", 5, 0] and not floats.call("Inventory full") and inv.count_of("slime_jelly") == full + 5,
+		"PICKUP: an occupied page still accepts the whole stack without a warning")
+	pile = GroundItem.place(world, arena, _at(main, Vector2(640, 464)), ItemStack.new(jelly, 2001))
 	await _press("pick_up")
-	_check(pile.stack.count == 3 and events.back() == ["slime_jelly", 2, 3] and inv.count_of("slime_jelly") == full + 2,
-		"PICKUP: with room for some, that much is taken and the rest stays on the ground")
-	inv.take(Inventory.Ref.bag("material", 2))   # 再腾出两格(能放 4 个)
-	inv.take(Inventory.Ref.bag("material", 3))
-	var before: int = inv.count_of("slime_jelly")
+	_check(not is_instance_valid(pile) and events.back() == ["slime_jelly", 2001, 0] and inv.count_of("slime_jelly") == full + 2006,
+		"PICKUP: an oversized pile is collected in one press")
+	pile = GroundItem.place(world, arena, _at(main, Vector2(640, 464)), ItemStack.new(ItemDB.item("ogre_tusk"), 3))
 	await _press("pick_up")
-	_check(not is_instance_valid(pile) and events.back() == ["slime_jelly", 3, 0] and inv.count_of("slime_jelly") == before + 3 and _ground(world).is_empty(),
-		"PICKUP: once everything fits the pile is gone for good")
+	_check(not is_instance_valid(pile) and events.back() == ["ogre_tusk", 3, 0] and inv.count_of("ogre_tusk") == 3 and _ground(world).is_empty() and inv.cell_count("material") == 48,
+		"PICKUP: a different material opens the next page and leaves nothing behind")
 	jelly.max_stack = ItemDB.DEFAULT_STACK
 	await _step(105)   # 等 Game 的复活计时器到点(上面死过一次), 免得它等一会儿去碰已经释放的玩家
 	await _drop(main)
@@ -3297,7 +3280,7 @@ func _test_wardrobe() -> void:
 		var view: ItemSlot = ui.slot_view(Inventory.Ref.equip(slot.id))
 		if view != null and view.is_visible_in_tree() and rect.encloses(view.get_global_rect()):
 			places[view.get_global_rect().get_center()] = true
-	_check(places.size() == 13 and ui._space.text.ends_with("14 / 18"), "WARDROBE: all thirteen gear positions fit and the free count excludes locked rows")
+	_check(places.size() == 13 and ui._space.text == "Free on page  20", "WARDROBE: all thirteen gear positions fit and the free count describes this page only")
 	var art := ui._doll_preview.texture as AtlasTexture
 	_check(art != null and art.atlas == RealmArt.sheet("warrioress"), "WARDROBE: use the selected hero's illustrated portrait")
 	var at := func(ref: Inventory.Ref) -> Vector2:
@@ -3319,7 +3302,7 @@ func _test_wardrobe() -> void:
 	_check(ui._tooltip.visible and not ui._comparison.visible and ui._tt_name.text == "Iron Sword", "WARDROBE: worn equipment does not compare against itself")
 	await _mouse_move(at.call(Inventory.Ref.bag("equipment", 18)))
 	await _step(3)
-	_check(not ui._comparison.visible and not ui._compare_icon.visible and ui._tt_name.text == "Locked", "WARDROBE: locked cells clear comparison and illustration")
+	_check(not ui._tooltip.visible and not ui.slot_view(Inventory.Ref.bag("equipment", 18)).locked, "WARDROBE: empty fourth-row cells clear the comparison tooltip")
 	await _mouse_click(ui._tab_buttons[1].get_global_rect().get_center())
 	await _step(3)
 	await _mouse_move(at.call(Inventory.Ref.bag("consumable", 0)))

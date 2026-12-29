@@ -47,8 +47,8 @@ func _test_etching_save() -> void:
 	var wrote := SaveDB.write(raw)
 	var clean := SaveDB.read()
 	_wipe_save()
-	_check(wrote and clean.get("version") == 19 and SaveDB.errors.is_empty() and clean.player.inventory.get("etchings") == expected,
-		"ETCH: v19 disk round trip preserves duplicate items and order")
+	_check(wrote and clean.get("version") == 20 and SaveDB.errors.is_empty() and clean.player.inventory.get("etchings") == expected,
+		"ETCH: v20 disk round trip preserves duplicate items and order")
 	if clean.is_empty() or clean.player.inventory.get("etchings", []).size() != expected.size():
 		return
 	_check(clean.player.inventory.etchings[0].value is int, "ETCH: sanitized JSON values are integers")
@@ -99,7 +99,7 @@ func _test_etching_upgrade() -> void:
 		raw.version = version
 		var clean := _clean_save(raw)
 		var saved: Dictionary = clean.player.inventory
-		_check(clean.version == 19 and not saved.has("etchings") and SaveDB.errors.is_empty(),
+		_check(clean.version == 20 and not saved.has("etchings") and SaveDB.errors.is_empty(),
 			"ETCH: pre-v19 saves never import or create a stock from v%d" % version)
 		_check(saved.equipped.weapon.get("socket_capacity", 0) == (5 if version == 18 else 0)
 			and saved.equipped.weapon.get("sockets", []) == (RuneWords.order("cleave") if version >= 16 else [])

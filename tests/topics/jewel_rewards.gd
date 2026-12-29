@@ -22,15 +22,15 @@ func _test_jewel_boss() -> void:
 	var g := _game(main)
 	var inv := g.player.inventory
 	var sword := ItemDB.item("iron_sword")
-	inv.add(sword, inv.room_for(sword))
+	inv.add(sword,Inventory.PAGE_SIZE)
 	var d := await _challenge(main)
 	var gems := g.player.stars.jewels
 	var id := JewelDB.source(d.def.id)
-	_check(inv.room_for(sword) == 0 and gems.count(id) == 0 and g.run.jewel.is_empty(), "JEWEL: full equipment bag, nothing awarded on entry")
+	_check(inv.room_for(sword) > 0 and inv.count_of(sword.id) >= Inventory.PAGE_SIZE and gems.count(id) == 0 and g.run.jewel.is_empty(), "JEWEL: first page occupied, nothing awarded on entry")
 	_kill_all(main)
 	_check(gems.count(id) == 0, "JEWEL: death alone waits for the room to clear")
 	await _step(6)
-	_check(g.run.finished() and g.run.jewel.get("id") == id and gems.count(id) == 1 and gems.rank(id) == 1, "JEWEL: a full bag cannot block the first jewel")
+	_check(g.run.finished() and g.run.jewel.get("id") == id and gems.count(id) == 1 and gems.rank(id) == 1, "JEWEL: filling the first page cannot block the first jewel")
 	_check(g.run.exp > 0 and not g.run.loot.has(id), "JEWEL: regular XP stays separate from the direct grant")
 	g.collect_boss_spoils()
 	g._on_dungeon_cleared()

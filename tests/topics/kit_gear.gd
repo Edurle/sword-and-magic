@@ -107,9 +107,11 @@ func _test_kit_gear_space() -> void:
 	inv.add(sword.def, inv.open_rows * Inventory.TAB_GRID.x - 1)
 	var before := inv.to_save()
 	var full := KitGear.plan(inv, {}, 1)
+	var unchanged := inv.to_save() == before
 	KitGear.install(inv, full)
-	_check(not full.get("ok", true) and full.get("reason") == "space" and inv.to_save() == before,
-		"Removing a ring cannot use a locked row or alter the inventory on failure")
+	_check(full.get("ok", false) and unchanged and inv.equipped.is_empty() and inv.cell_count("equipment") == 48 and inv.bag.equipment[24] == ring,
+		"Removing a ring previews without mutation and installs the exact piece on a new page")
+	inv.equip_from(Inventory.Ref.bag("equipment", 24))
 	var swap := KitGear.plan(inv, gear, 1)
 	KitGear.install(inv, swap)
 	_check(swap.get("ok", false) and swap.get("changes") == 2 and inv.bag.equipment[0] == ring and inv.equipped == {"weapon": sword},

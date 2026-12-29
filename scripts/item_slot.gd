@@ -4,7 +4,7 @@ extends Control
 ## 普通模式的装备格保留稀有度和各类角标，图集从 RealmArt 读取。
 ## 只负责显示和把鼠标事件报上去; 格子里有什么、能不能放由 ItemUI 问 Inventory, 这里不决定。
 ## 角上的强化等级: 普通的 +3 是金色, 增幅的(打了红字的装备, 任务 84)是红色——DNF 的"红字装备"; 增幅书选装备的时候能打的格子描一圈红框(targetable)。
-## 带随机词条的装备(任务 85)左上角一个小圆点(shows_affixes); 磨损了的图标泛红
+## 带随机词条的装备左上角画小圆点，筛选关注标记在左下角。大堆叠简写，完整数量在提示框里。
 
 ## 按下。mouse_button = 左键 / 右键, shift = 按着 Shift
 signal clicked(slot: ItemSlot, mouse_button: MouseButton, shift: bool)
@@ -32,6 +32,11 @@ var key_label := ""
 ## 只在游玩时的常驻药品和技能栏绘制铜框，物品栏、技能树、拖动影子保持原来的交互矩形。
 var combat_slot := false
 var wardrobe_slot := false
+var reason := "":
+	set(value):
+		if reason != value:
+			reason = value
+			queue_redraw()
 ## 正被拿在手里(来源格): 图标画成半透明
 var held := false:
 	set(value):
@@ -47,7 +52,7 @@ var cooldown := 0.0:
 			queue_redraw()
 ## 冷却一共多久(秒), 决定暗色盖住多大一块
 var cooldown_total := 1.0
-## 锁着的格子(物品栏还没扩充到的行, 见 Inventory.open_rows): 画得暗一截、中间一把锁, 什么都不收
+## 可复用的锁定外观，普通背包不使用锁格
 var locked := false:
 	set(value):
 		if value != locked:
@@ -66,7 +71,7 @@ var _over := false
 const OPEN_BG := Color(0.10, 0.11, 0.16, 0.95)       ## 开着的格子的底色
 const LOCKED_BG := Color(0.045, 0.05, 0.085, 0.92)   ## 锁着的格子的底色(暗一截)
 var _bg := StyleBoxFlat.new()
-## 锁着的格子另有一份底色, 不动 _bg 的: 格子常驻(开行之后同一格从锁着变成开着), 在 _draw 里改 _bg 的话解锁之后画的还是锁着的深色
+## 锁定时使用独立底色，避免影响普通格子
 var _locked_bg := StyleBoxFlat.new()
 var _frame := StyleBoxFlat.new()
 var _shade := StyleBoxFlat.new()
@@ -106,6 +111,22 @@ func _gui_input(event: InputEvent) -> void:
 func _background() -> StyleBoxFlat:
 	return _locked_bg if locked else _bg
 
+## 全程整数运算，避免 64 位堆叠在缩写时被舍入到更高一档。
+@warning_ignore("integer_division")
+static func compact_count(n: int) -> String:
+	if n < 10000:
+		return str(n)
+	var chinese := I18n.current().begins_with("zh")
+	var unit := 10000 if chinese else 1000
+	var suffix := ["", "万", "亿", "兆", "京"] if chinese else ["", "K", "M", "B", "T", "Qa", "Qi"]
+	var i := 0
+	var tenth := 0
+	while n >= unit:
+		tenth = (n % unit) / (unit / 10)
+		n /= unit
+		i += 1
+	return ("%d.%d" % [n, tenth] if n < 10 and tenth > 0 else str(n)) + suffix[i]
+
 func _quick_item() -> void:
 	var has := stack != null and stack.def != null
 	var inner := BattleTrim.slot(self, has, _over, true)
@@ -117,7 +138,7 @@ func _quick_item() -> void:
 			draw_texture_rect(icon, Rect2((size - extent) * 0.5, extent), false, Color(Color.WHITE, 0.3 if held else 1.0))
 		BattleTrim.shade(self, inner, cooldown, cooldown_total)
 		if stack.count > 1:
-			BattleTrim.text(self, Rect2(-1, size.y - 18, size.x, 15), str(stack.count), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+			BattleTrim.text(self, Rect2(-1, size.y - 18, size.x, 15), compact_count(stack.count), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	BattleTrim.key(self, key_label, true, has or _over)
 
 func _draw() -> void:
@@ -160,9 +181,11 @@ func _draw() -> void:
 			else:
 				draw_texture_rect(tex, area, false, opacity)
 		if stack.count > 1:
-			var text := str(stack.count)
-			draw_string_outline(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, 4, Color(0, 0, 0, 0.9))
-			draw_string(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, UiKit.TEXT)
+			BattleTrim.text(self, Rect2(0, size.y - 19, size.x - 4, 17), compact_count(stack.count), 14, UiKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+		if not reason.is_empty():
+			var pin := Vector2(10, size.y - 10)
+			draw_circle(pin, 8, Color("191423", 0.93))
+			UiKit.draw_compass(self, pin, 6.5, WardrobeTrim.LIGHT)
 		if stack.plus > 0:
 			# 强化等级(和 DNF 一样写在图标的角上); 增幅的装备是红字(任务 84)
 			draw_string_outline(font, Vector2(0.0, 15.0), plus_text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4.0, 13, 4, Color(0, 0, 0, 0.9))

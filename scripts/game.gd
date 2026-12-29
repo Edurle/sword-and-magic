@@ -856,7 +856,7 @@ func boss_spoils() -> Array[GroundDrop]:
 	if d == null or run == null or not run.finished() or not d.is_cleared() or d.room == null or d.cell != d.layout.boss_cell:
 		return pending
 	for item in d.room.ground_items():
-		if item.dropped and not item.is_queued_for_deletion() and item.stack != null:
+		if item.dropped and not item.is_queued_for_deletion() and item.stack != null and not item.filtered_out(player):
 			pending.append(item)
 	pending.sort_custom(func(a: GroundItem, b: GroundItem) -> bool:
 		return _priority(a.stack.def) > _priority(b.stack.def))
@@ -865,7 +865,7 @@ func boss_spoils() -> Array[GroundDrop]:
 			pending.append(pile)
 	return pending
 
-## 背包只剩一格时，先收定向装备和纹章，再收首领专属散件与职业战利品，其余按稀有度。
+## 确定结算展示与拾取顺序，先收定向装备和纹章，再收首领专属散件与职业战利品，其余按稀有度。
 static func _priority(item: ItemDef) -> int:
 	if HuntDB.price(item.id) > 0 or item.id == HuntDB.SEAL:
 		return 100

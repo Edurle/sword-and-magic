@@ -29,7 +29,7 @@ func _test_base_forge_prices() -> void:
 	var rejects := true
 	for invalid: Variant in [null,{},{"gold":0,"materials":{IRON:1}},{"gold":1,"materials":{"training_sword":1}},
 			{"gold":1,"materials":{"unknown":1}},{"gold":ShopDB.gold_max()+1,"materials":{IRON:1}},
-			{"gold":1,"materials":{IRON:999999999}},{"gold":1,"materials":{IRON:1.5}},{"gold":true,"materials":{IRON:2}}]:
+			{"gold":1,"materials":{IRON:ItemStack.SAFE_COUNT + 1}},{"gold":1,"materials":{IRON:1.5}},{"gold":true,"materials":{IRON:2}}]:
 		var copy := raw.duplicate(true)
 		copy.expand["4"] = invalid
 		var errors: Array[String] = []
@@ -154,7 +154,7 @@ func _test_base_forge_commit() -> void:
 	var locked := Inventory.Ref.bag("equipment",Inventory.TAB_GRID.x)
 	inv.open_rows = 1
 	inv._put(locked,piece)
-	_check(BaseForge.quote(inv,another,piece,"expand").is_empty() and BaseForge.quote(inv,locked,piece,"expand").is_empty(),"FORGE: reject a misplaced reference or locked bag cell")
+	_check(BaseForge.quote(inv,another,piece,"expand").is_empty() and not BaseForge.quote(inv,locked,piece,"expand").is_empty(),"FORGE: reject a misplaced reference but ignore legacy row locks")
 	inv._put(locked,null)
 	var changed_order := BaseForge.quote(inv,ref,piece,"reorder",1,[HEART,DEW,DEW])
 	piece.sockets = [DEW,DEW,HEART]

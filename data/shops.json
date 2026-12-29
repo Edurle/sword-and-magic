@@ -10,7 +10,6 @@
 			"goods": [
 				{ "id": "potion_hp_small" },
 				{ "id": "potion_hp_large" },
-				{ "id": "bag_ticket" },
 				{ "id": "potion_mp_small" },
 				{ "id": "potion_mp_large" },
 				{ "id": "potion_cure" },

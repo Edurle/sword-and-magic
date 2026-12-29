@@ -121,12 +121,12 @@ func _test_kits_save() -> void:
 	k.record(g,1,"B")
 	var raw := g.progress()
 	var clean := _clean_save(raw)
-	_check(SaveDB.VERSION == 19 and SaveDB.errors.is_empty() and clean.player.get("kits") == k.to_save(),"KITS: version nineteen JSON preserves both independent slots and item references")
+	_check(SaveDB.VERSION == 20 and SaveDB.errors.is_empty() and clean.player.get("kits") == k.to_save(),"KITS: version twenty JSON preserves both independent slots and item references")
 	p.apply_save(clean.player)
 	_check(k.matches(p,1) and k.apply(g,0) and k.apply(g,1),"KITS: restored item identities and socket choices work in either direction")
 	raw.version = 12
 	var old := _clean_save(raw)
-	_check(old.version == 19 and not old.player.has("kits") and old.player.skills.get("runes") == {"thunder_strike":"spectrum"},"KITS: upgrade v12 with empty slots while retaining the original rune book")
+	_check(old.version == 20 and not old.player.has("kits") and old.player.skills.get("runes") == {"thunder_strike":"spectrum"},"KITS: upgrade v12 with empty slots while retaining the original rune book")
 	var broken := clean.duplicate(true)
 	broken.player.kits["1"].gear.weapon.uid = "fake"
 	broken.player.kits["7"] = clean.player.kits["2"]
