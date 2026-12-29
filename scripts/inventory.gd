@@ -939,6 +939,7 @@ func redeem_hunt(game: Game, dungeon: GameData.DungeonDef, id: String) -> bool:
 	var reward := HuntDB.gear(id)
 	_pay({"gold": 0, "materials": {HuntDB.SEAL: cost}})
 	_put(dest, reward)
+	game.goals.note_redeem(id)
 	changed.emit()
 	return true
 

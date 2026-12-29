@@ -42,6 +42,9 @@ var _body: HBoxContainer
 var _chart: QuestChart
 var _task: Button
 var _district: Button
+var _catalog: CatalogPanel
+var _catalog_button: Button
+var _target_button: Button
 var _walk: Button
 var _browse: Button
 var _chapter: Label
@@ -147,6 +150,18 @@ func _ready() -> void:
 		_district = UiKit.button("")
 		_district.pressed.connect(_show_districts)
 		head.add_child(_district)
+		_catalog_button = UiKit.button("")
+		_catalog_button.pressed.connect(_open_catalog)
+		_target_button = UiKit.button("")
+		_target_button.pressed.connect(_resume_hunt)
+		for b: Button in [_catalog_button, _target_button]:
+			WardrobeTrim.button(b)
+			head.add_child(b)
+		_target_button.add_theme_color_override("font_color", QuestChart.SEA)
+		_catalog = CatalogPanel.new()
+		_catalog.locate.connect(_locate_gear)
+		_catalog.refreshed.connect(_sync_catalog)
+		_shade.add_child(_catalog)
 	_level_label = UiKit.label("", UiKit.TEXT, 14, head)
 
 	# 主体: 左边地图, 右边面板
@@ -236,7 +251,9 @@ func _process(delta: float) -> void:
 ## 这个节点在场景树里排在最后, 所以 _unhandled_input 它最先收到: 开着的时候别的键都到不了别的窗口和 Game
 func _unhandled_input(event: InputEvent) -> void:
 	if _shade.visible:
-		if event.is_action_pressed("ui_cancel") and _records != null and _records.is_visible_in_tree():
+		if event.is_action_pressed("ui_cancel") and _catalog != null and _catalog.visible:
+			_catalog.hide()
+		elif event.is_action_pressed("ui_cancel") and _records != null and _records.is_visible_in_tree():
 			_toggle_records()
 		elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_world_map"):
 			close()
@@ -315,6 +332,58 @@ func _follow() -> void:
 	if returning:
 		game.enter_town()
 
+func _open_catalog(id := "") -> void:
+	if _catalog == null or not _shade.visible:
+		return
+	_hide_loot_tip()
+	_records.hide()
+	_hunt_confirm = 0.0
+	if _redeem != null:
+		_redeem.text = I18n.t("Redeem")
+	if id != "" and _dungeon != null and _difficulty != null:
+		_catalog.open(game, id, _dungeon.id, _difficulty.index)
+	else:
+		_catalog.open(game)
+
+func _from_trophy(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _trophy_slot != null:
+		_open_catalog(_trophy_slot.stack.def.id)
+
+func _from_loot(slot: ItemSlot, button: MouseButton, _shift: bool) -> void:
+	if button == MOUSE_BUTTON_LEFT:
+		_open_catalog(slot.stack.def.id)
+
+func _sync_catalog() -> void:
+	_catalog_button.text = I18n.t("Gear catalog")
+	var t := game.goals.target
+	_target_button.visible = not t.is_empty()
+	if _target_button.visible:
+		_target_button.text = I18n.t("Tracked route")
+		_target_button.tooltip_text = I18n.f("%s  ·  %s  ·  %s  ·  %d clears", [I18n.t(ItemDB.item(t.id).display_name), I18n.t(WorldDB.dungeon(t.stage).display_name), I18n.t(WorldDB.difficulty(t.tier).display_name), t.clears])
+
+func _resume_hunt() -> void:
+	var t := game.goals.target
+	if not t.is_empty():
+		_locate_gear(t.stage, t.tier)
+
+## 可提前查看未开放的关卡。难度沿用地图规则，不能越级选中或自动出发。
+func _locate_gear(stage: String, tier: int) -> void:
+	var d := WorldDB.dungeon(stage)
+	var diff := WorldDB.difficulty(tier)
+	if d == null or diff == null:
+		return
+	_catalog.hide()
+	_chart.hide()
+	_body.show()
+	_area = WorldDB.area_of(stage)
+	_zoom(_area)
+	_dungeon = d
+	_difficulty = diff if game.is_unlocked(d, diff) else game.highest_unlocked(d)
+	_status_time = 0.0
+	_refresh()
+	if diff != _difficulty and game.dungeon_unlocked(d):
+		_flash_status(I18n.f("clear %s first", [I18n.t(WorldDB.difficulty(tier - 1).display_name)]))
+
 func _guide_updated() -> void:
 	if _shade.visible:
 		_sync_route()
@@ -322,6 +391,7 @@ func _guide_updated() -> void:
 func _sync_route() -> void:
 	if _chart == null:
 		return
+	_sync_catalog()
 	var r := game.guide
 	if r == null or r.district == null:
 		_body.show()
@@ -367,6 +437,8 @@ func district_button() -> Button:
 
 ## 关掉大地图, 人物恢复控制
 func close() -> void:
+	if _catalog != null:
+		_catalog.hide()
 	if _records != null:
 		_records.hide()
 	_shade.visible = false
@@ -631,6 +703,7 @@ func _build_loot() -> PanelContainer:
 	_trophy_row = HBoxContainer.new()
 	_trophy_row.add_theme_constant_override("separation", 12)
 	_trophy_row.mouse_filter = Control.MOUSE_FILTER_STOP
+	_trophy_row.gui_input.connect(_from_trophy)
 	_trophy_row.mouse_entered.connect(_show_trophy_tip)
 	_trophy_row.mouse_exited.connect(_hide_loot_tip)
 	_trophy_row.draw.connect(_draw_trophy_row)
@@ -818,6 +891,8 @@ func _loot_slot(id: String, row: HBoxContainer) -> ItemSlot:
 	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slot.stack = ItemStack.new(def)
 	row.add_child(slot)
+	if def.type == ItemDef.Type.EQUIPMENT:
+		slot.clicked.connect(_from_loot)
 	return slot
 
 func _add_loot(id: String, sources: Array, show_name: bool) -> void:
@@ -907,6 +982,8 @@ func _hint_text() -> String:
 	return I18n.f("%s / Esc  close", [SkillDB.action_key("toggle_world_map")])
 
 func retranslate() -> void:
+	if _catalog != null:
+		_catalog.retranslate()
 	if _title == null:
 		return
 	_title.text = I18n.t("WORLD MAP")

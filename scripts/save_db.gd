@@ -5,7 +5,7 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 13, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 14, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -30,6 +30,7 @@ extends RefCounted
 ##                          "done": {任务 id: 完成过几次}, "day": {任务 id: 每日任务最近一次完成是在哪个重置日},
 ##                          "counters": {计数的键(QuestGoal.key): 一共多少次}, "achieved": [达成了的成就的 id]}},   # 版本 4 加的(见 QuestLog)
 ##    "cleared": {地牢 id: 连续通关到第几档},
+##    "goals"?: {stars?: [装备 id], target?: {id, stage, tier, clears, picked, redeemed}},
 ##    "records"?: {地牢 id: {难度 id: {clears, time, score, combo, medals}}}}
 ##
 ## 规则:
@@ -57,7 +58,8 @@ extends RefCounted
 ##   10 -> 11  stars.jewels.facets 保存普通珠宝的生效词缀、重铸候选和抵扣次数。旧珠宝可免费鉴定，读档不生成词缀。
 ##   11 -> 12  skills.runes 只保存已学技能的符文选择，旧存档的全部技能保持原样。
 ##   12 -> 13  每角色的战斗方案，首次保存方案时给引用的装备分配 uid。
-const VERSION := 13
+## 版本 14 加入可选的装备收藏与追踪目标。
+const VERSION := 14
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -147,7 +149,7 @@ static func erase() -> void:
 			DirAccess.remove_absolute(p)
 
 # ---------------------------------------------------------------- 校验
-## 把一份读进来的存档整理成信得过的那一份数据: 只有 version / created / saved / player / cleared 和可选 records 这几个键,
+## 把一份读进来的存档整理成信得过的那一份数据: 只有 version / created / saved / player / cleared 和可选 records / goals 这几个键,
 ## 其余的结构同文件(见文件头), 里面的数都是 int。版本不认识返回 {}; 别的坏处丢掉 / 夹回来, 记进 errors(先清空上一次的)
 static func sanitize(data: Dictionary) -> Dictionary:
 	errors = PackedStringArray()
@@ -215,12 +217,17 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	var entries := PersonalRecords.sanitize(data.get("records",{}),cleared,errors)
 	if not entries.is_empty():
 		out["records"] = entries
+	var goals := GearGoals.sanitize(data.get("goals",{}),out.player["class"],errors)
+	if not goals.is_empty():
+		out["goals"] = goals
 	return out
 
 ## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)、2 版(没记重置过几次技能)、
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version < 14:
+		data.erase("goals")
 	if from_version < 13 and data.get("player") is Dictionary:
 		data.player.erase("kits")
 	if from_version < 12 and data.get("player") is Dictionary and data.player.get("skills") is Dictionary:

@@ -370,7 +370,7 @@ func _test_i18n_tables() -> void:
 			for text in _scan_line(lines[n]):
 				leaked.append("%s:%d '%s'" % [file, n + 1, text])
 	_check(missing.is_empty(), "I18N: every string the code asks I18n to translate is in the tables  [%d keys, %s]" % [key_count, str(missing)])
-	_check(unpaired.is_empty() and pair_count == 18 and used_plural.size() == plural_rows.size(),
+	_check(unpaired.is_empty() and pair_count == 19 and used_plural.size() == plural_rows.size(),
 		"I18n: all 16 plural entries are used and every call matches its singular and plural forms  [%d calls, %d entries, %s]" % [pair_count, used_plural.size(), str(unpaired)])
 	_check(leaked.is_empty(), "I18N: no UI string in the scripts skips I18n (every label / button / drawn text / banner / floating text / reason is translated)  [%s]" % str(leaked))
 

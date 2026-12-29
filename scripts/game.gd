@@ -113,6 +113,7 @@ var run: RunLog = null
 var judge := CombatJudge.new()
 ## 只有有战斗的首领房通关写入，本轮的战利品变化和训练成绩都不回写。
 var records := PersonalRecords.new()
+var goals := GearGoals.new()
 ## 开着的商店(ShopDB 里的那一家); null = 没开商店。窗口本身在 ShopUI 里, 它接 shop_requested / shop_closed
 var shop: ShopDB.Shop = null
 ## 任务窗口正开着和哪个 NPC 说话(有 npc 的 NPC 摆设); null = 没开。窗口本身在 QuestUI 里, 它接 npc_talk_requested / dialog_closed
@@ -796,6 +797,7 @@ func _on_dungeon_cleared() -> void:
 		# 首领珠宝直接入匣，每趟只在第一次结算时发放，不占背包也不重抽掉落。
 		if d.is_cleared() and d.cell == d.layout.boss_cell and d.room.defeated_boss \
 				and d.room.def == d.def and run.def == d.def and not d.room.arena.training:
+			goals.note_clear(d.def.id, index)
 			var gem := jewel_for(d.def)
 			if not gem.is_empty():
 				run.jewel = player.stars.jewels.earn(gem, JewelDB.amount(index),true)
@@ -838,6 +840,9 @@ func _on_exp_gained(amount: int) -> void:
 func _on_loot_picked(def: ItemDef, count: int) -> void:
 	if run != null:
 		run.add_loot(def.id, count)
+		var d := place as Dungeon
+		if d != null and d.def == run.def and d.difficulty != null and d.room != null and not d.room.arena.training:
+			goals.note_pickup(def.id, d.def.id, d.difficulty.index, count)
 
 ## 在地里捡起来 amount 金币: 记进这一趟(结算画面的金币一行)
 func _on_gold_picked(amount: int, _at: Vector2) -> void:
@@ -916,12 +921,14 @@ func _load_progress() -> void:
 		player.apply_save(data["player"])
 		cleared = data["cleared"]
 		records.apply_save(data.get("records",{}))
+		goals.apply_save(data.get("goals",{}))
 	# 建人物的那两个值用完就清: 有存档可读的开局用不到它们, 也不留着带到下一次新建里
 	new_name = ""
 	new_class = ""
 	player.exp_gained.connect(_touch_save)
 	player.skills.changed.connect(_touch_save)
 	player.kits.changed.connect(_touch_save)
+	goals.changed.connect(_touch_save)
 	player.inventory.changed.connect(_touch_save)
 	player.inventory.gold_changed.connect(_touch_save)
 	# 特性(学了一级 / 得了 QP)也是要存的(转职 / 觉醒不用单独接: advance_to 一定调 skills.set_class, 它一定发 changed)
@@ -961,6 +968,9 @@ func progress() -> Dictionary:
 	var entries := records.to_save()
 	if not entries.is_empty():
 		data["records"] = entries
+	var wanted := goals.to_save()
+	if not wanted.is_empty():
+		data["goals"] = wanted
 	return data
 
 # ---------------------------------------------------------------- 黑屏过渡

@@ -143,6 +143,7 @@ func _ready() -> void:
 	# 奇遇房里的事件: 人物在旁边按了 X(治疗 / 赌一把), 用成了 / 没成都在头顶报一声
 	game.event_used.connect(_on_event_used)
 	game.player.item_picked.connect(_on_item_picked)
+	game.goals.acquired.connect(_on_goal_acquired)
 	game.player.gold_picked.connect(_on_gold_picked)
 	game.player.skill_cast.connect(_on_skill_cast)
 	game.player.mp_refunded.connect(_on_mp_refunded)
@@ -551,6 +552,12 @@ func _on_event_used(event: RoomEvent, result: Dictionary) -> void:
 func _float_lines(lines: Array) -> void:
 	for i in lines.size():
 		FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110.0 - LINE_GAP * float(i)), lines[i][0], lines[i][1], 20)
+
+## 追踪件即使是普通品也有反馈。稀有品原来就报名称，另起一行提示命中目标。
+func _on_goal_acquired(id: String) -> void:
+	var rare := ItemDB.rarity_rank(ItemDB.item(id).rarity) >= ItemDB.RANK_RARE
+	var title := I18n.t("Tracked gear acquired") if rare else I18n.f("Target acquired  ·  %s", [I18n.t(ItemDB.item(id).display_name)])
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -142 if rare else -110), title, QuestChart.SEA, 18)
 
 ## 捡起了地上的东西: 稀有及以上在头上报物品名(和 DNF 一样, 普通的直接进包);
 ## 物品栏放不下、有剩下的留在地上时也提示一下。
