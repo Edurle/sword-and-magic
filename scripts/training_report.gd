@@ -3,6 +3,8 @@ extends RefCounted
 ## 战斗层已经结算了防御、护盾与各类增伤。这里只按实发事件记一次，沿用战斗飘字的伤害口径。
 ## 从首击计到末击，含连段间的等候，停手查看时秒伤不再下滑。未满一秒按一秒算。
 ## 对练另存一份评价，允许只练精准防御的零伤害回合参与对比。
+## 只把通过归属和场地检查的实伤发给限时对比，沿用同一来源分类。
+signal scored(key: String, damage: int, combo: int)
 var rating := CombatRating.new()
 var journal := TrainingJournal.new()
 var total := 0
@@ -25,6 +27,7 @@ func _add(key: String, damage: int, combo := 0) -> void:
 	total += damage
 	elapsed = clock
 	journal.strike(key, damage, combo)
+	scored.emit(key,damage,combo)
 
 func _valid(p: Player, attacker: Entity, target: Entity, damage: int) -> bool:
 	if damage <= 0 or not is_instance_valid(target) or not target is Monster or target.team != Entity.Team.MONSTER or target.arena != p.arena:

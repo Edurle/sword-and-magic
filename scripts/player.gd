@@ -3,6 +3,7 @@ extends Entity
 ## 首领房一键拾取与脚边逐件拾取共用入包和记账。装备变招与已充能的魔法石技能共用原招的安全取消点。
 ## 玩家: 键盘输入驱动。身上的装备、物品栏、快捷栏、技能、等级和经验都归它管(ItemUI / SkillUI / CharacterUI 是界面)。
 ##
+## 训练场比较用 resource_paid 逐笔记录主动扣款，不把回复、受击或自然衰减混进费用。
 ## 星盘特殊星改变结算。血契只替换改型技能的 MP，露华承接直接治疗的溢出，随行只调整配置内持续区域。
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
 ## 攻速 / 施放速度(和 DNF 一样): 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度——动作的时间轴按它压缩、动画跟着快;
@@ -90,7 +91,8 @@ signal gold_picked(amount: int, at: Vector2)
 signal talk_requested(npc: Prop)
 ## 和旁边的奇遇房里的事件互动了(按了 X, 脚边没有可捡的东西、旁边也没有能说话的 NPC): 商人开商店、别的用一次, 由 Game 决定
 signal interact_requested(event: RoomEvent)
-## 放出了一个技能: rank = 几级的, healed = 这个技能回了多少 HP(增益技能可能回血)
+## 同一招可有多笔支付，按列相加。读条开始已扣的照计，返还另算。职业条只记点数，不混入阶段秒数。
+signal resource_paid(mana: int, health: int, gauge: float, sigils: int)
 signal star_paid(amount: int)
 signal star_guarded(amount: int)
 ## 碎盾之心献祭的盾值和本次职业重击的增伤百分比。
@@ -98,6 +100,7 @@ signal ward_spent(amount: int, boost: int)
 signal relic_triggered(id: String)
 ## 实际命中才通知训练场，接力还需至少推进一个技能的冷却。
 signal bond_triggered(kind: String, value: int)
+## 放出了一个技能: rank = 几级的, healed = 这个技能回了多少 HP(增益技能可能回血)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
 signal skill_failed(def: SkillDef, reason: String)
@@ -905,11 +908,15 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if life > 0:
 		hp -= life
 		star_paid.emit(life)
+	if cost > 0 or life > 0:
+		resource_paid.emit(cost, life, 0.0, 0)
 	if first != AttackDef.Element.NONE and SkillDB.weave_key(mix) == "all":
 		gain_sigil(first - 1)
 	var heat_before := overheat_left()
 	if def.quench:
+		var before := special
 		_end_overheat()
+		_report_drain(before)
 		gain_special(arts.value(def.id, "restart"))
 	else:
 		spend_special(special if def.discharge else float(special_cost))
@@ -941,6 +948,8 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 			var element := draw_sigil(def)
 			ink = int(element)
 			spent = SigilRelics.spend(self,def,element)
+			if spent > 0:
+				resource_paid.emit(0, 0, 0.0, spent)
 			for segment: AttackDef in [motion] + motion.segments:
 				segment.elements.append(element)
 				if not segment.visual.is_empty():
@@ -962,7 +971,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		RuneMotion.inscribe(self,def,motion,rule,stars,true,form)
 		match stars.jewels.job:
 			"warrioress":
+				var before := special
 				forsaken = AxeRelics.cast(self,def,motion)
+				if forsaken:
+					_report_drain(before)
 			"archer":
 				BowRelics.cast(self,def,motion,base_cost,special_cost)
 			"sorceress":
@@ -1504,7 +1516,13 @@ func spend_special(amount: float) -> bool:
 	if not has_special() or special < amount:
 		return false
 	special -= amount
+	resource_paid.emit(0, 0, amount, 0)
 	return true
+
+## 主动结束过热或渴战会直接改写条值，按实际扣除的点数入账，装备或符文补回的部分另算。
+func _report_drain(before: float) -> void:
+	if special < before:
+		resource_paid.emit(0, 0, before - special, 0)
 
 ## 特殊能力条随时间走: 配了 per_second 的每秒涨; 太久没涨过就往下掉(配了 decay 才掉)。死了不动。
 ## 过热中不涨不落(温度停在满的), 只走时间, 走完退热(见 _end_overheat)。渴战 / 虚弱里也一样只走时间, 战意不动, 走完进下一段 / 回正常
@@ -1673,7 +1691,10 @@ func draw_sigil(def: SkillDef) -> AttackDef.Element:
 ## 按本次爆发规则取走纹章(放强力法术, 见 _cast_skill)。返回拿走的组合: {属性 id(ItemDB.ELEMENTS): 几枚}, 只有用了的那几种
 func _take_sigils() -> Dictionary:
 	var mix := sigil_mix()
-	_sigils = _sigils.slice(SigilRelics.keep(self))
+	var taken := SigilRelics.keep(self)
+	_sigils = _sigils.slice(taken)
+	if taken > 0:
+		resource_paid.emit(0, 0, 0.0, taken)
 	return mix
 
 ## 预览只统计还留在书中的纹章，不扣资源，不改剩余时间。

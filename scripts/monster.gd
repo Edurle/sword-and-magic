@@ -161,6 +161,8 @@ var _buff_armor := false
 var _clock := 0.0
 
 ## 单只怪物自己的韧性。脱战清空已削的格数，破韧后交给减益计时，不允许补刀刷新处决时间。
+## 观察本次实际削掉的韧性，不累计超过上限的部分。只有成功施加破韧才算击破。
+signal poise_eroded(amount: int, broken: bool)
 var _wear := 0
 var _wear_until := 0.0
 var _wear_source: Player
@@ -179,16 +181,20 @@ func erode_poise(source: Player, move: AttackDef, extra := 0) -> void:
 	if axe == null or move.poise <= 0 or is_dead() or break_left() > 0.0 or team == source.team:
 		return
 	poise_limit = axe.limits[rank]
-	_wear = (poise_lost() if _wear_source == source else 0) + move.poise + extra
+	var before := poise_lost() if _wear_source == source else 0
+	_wear = before + move.poise + extra
+	var spent := mini(_wear,poise_limit)-before
 	_wear_source = source
 	_wear_until = _clock + axe.reset
 	if _wear < poise_limit:
 		source.note_poise_hit(move, false)
+		poise_eroded.emit(spent,false)
 		return
 	_wear = 0
 	if not apply_debuff({"name": SkillDB.Axe.MARK, "time": axe.window, "stats": {}}, source):
 		return
 	source.note_poise_hit(move, true)
+	poise_eroded.emit(spent,true)
 	# 只延长已经产生的地面硬直，首领、霸体、浮空和倒地仍服从各自的受击规则。
 	if rank != Rank.BOSS and state == State.HURT and not motion.guarded and not has_super_armor() and not is_airborne():
 		hurt_timer = maxf(hurt_timer, axe.stagger)

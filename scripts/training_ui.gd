@@ -5,6 +5,7 @@ extends CanvasLayer
 ## 墙边与双靶站位共用正式物理。追击时在异常监看下提示追击次数和再挑机会。
 ## 首领训练保留原有阶段和读条。悬浮条追踪最近受击目标，回看可查看本轮和上轮时间轴。
 ## 城里只露入口。练习中的小表不遮脚下，展开设置和回看时暂停对练，物品说明复用背包提示框。
+## 右上角对比页用独立限时成绩，暂停和重开仍复用训练场的时钟与房间管理。
 const GOLD := WardrobeTrim.LIGHT
 const SEA := Color("83e4d5")
 const DIM := WardrobeTrim.MUTED
@@ -35,6 +36,7 @@ var _entry: Button
 var _bar: Control
 var _summary: Label
 var _value: Label
+var _compare: Button
 var _rating: Button
 var _counts: Label
 var _sheet: ColorRect
@@ -99,7 +101,10 @@ func _build() -> void:
 	_value = _label(_bar, Rect2(971, 23, 192, 33), "", GOLD, 18)
 	_rating = _button(_bar,Rect2(1166,23,84,33),"",open.bind(5))
 	_rating.add_theme_font_size_override("font_size",13)
-	_counts = _label(_bar, Rect2(975, 58, 278, 27), "", SEA)
+	_compare = _button(_bar,Rect2(1166,59,84,30),I18n.t("Compare"),open.bind(6))
+	_compare.add_theme_font_size_override("font_size",14)
+	_compare.add_theme_color_override("font_color",SEA)
+	_counts = _label(_bar, Rect2(971, 59, 192, 27), "", SEA,13)
 	_refresh()
 
 func _process(_delta: float) -> void:
@@ -133,7 +138,11 @@ func _refresh() -> void:
 	_refresh_cancel()
 	_rating.text = I18n.t("Rating") + "  " + r.rating.grade()
 	_value.text = I18n.f("Damage  %s", [I18n.num(r.total)])
-	_counts.text = I18n.f("%s DPS   ·   Best combo  %s", [I18n.num(r.dps()), I18n.num(r.best)])
+	_counts.text = I18n.f("%s DPS   ·   ×%s", [I18n.num(r.dps()), I18n.num(r.best)])
+	var cue := TrialText.live(hall.bench)
+	if not cue.is_empty():
+		_summary.text = cue
+		_summary.modulate = SEA if hall.bench.side != 0 else GOLD
 
 func _refresh_cancel() -> void:
 	_summary.modulate = DIM
@@ -215,6 +224,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouse:
 		items._mouse = event.position
+	if _tab == 6 and event.is_action_pressed("switch_language"):
+		I18n.next_locale()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		close()
@@ -254,6 +267,12 @@ func _redraw() -> void:
 	if _page != null:
 		_page.hide()
 		_page.queue_free()
+	if _tab == 6:
+		var trials := TrialPanel.new()
+		_page = trials
+		_sheet.add_child(trials)
+		trials.bind(self)
+		return
 	_page = Control.new()
 	_page.position = Vector2(191, 92)
 	_page.size = Vector2(898, 536)
@@ -272,6 +291,26 @@ func _redraw() -> void:
 		3: _duels()
 		4: _history()
 		5: _ratings()
+
+func manage_loadouts() -> void:
+	if hall != null and hall.bench.side < 0 and not Game.dev_mode:
+		close()
+		var skills: CanvasLayer = get_parent().skills_ui
+		skills.toggle_window()
+		skills._open_kits()
+
+func sync_opponent() -> void:
+	if hall.boss_id.is_empty():
+		return
+	_tier = hall.tier
+	_phase = hall.phase
+	var areas := WorldDB.areas()
+	for i in areas.size():
+		for j in areas[i].dungeons.size():
+			if areas[i].dungeons[j].id == hall.boss_id:
+				_region = i
+				_duel = j
+				return
 
 func _tabs() -> Array:
 	return [I18n.t("Practice setup"), I18n.t("Try gear"), I18n.t("Breakdown"), I18n.t("Boss practice"), I18n.t("Combat log")]
@@ -441,6 +480,7 @@ func _details() -> void:
 	_line(200)
 	_label(_page, Rect2(36, 210, 826, 26), I18n.t("Damage sources"), GOLD, 16, HORIZONTAL_ALIGNMENT_LEFT)
 	_button(_page,Rect2(221,205,158,35),I18n.t("Combat rating"),open.bind(5))
+	_button(_page,Rect2(390,205,141,35),I18n.t("Loadout trials"),open.bind(6))
 	var keys := r.ordered()
 	for key: String in prev.ordered():
 		if not r.sources.has(key):

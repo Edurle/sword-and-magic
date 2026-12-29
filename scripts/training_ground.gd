@@ -27,6 +27,8 @@ var boss_id := ""
 var tier := 0
 var phase := 1
 var _watched: Monster
+## 限时实测独立于自由对练，重开保留本次进场内的完整 A、B 两轮。
+var bench := TrialBench.new()
 var report := TrainingReport.new()
 var previous := TrainingReport.new()
 
@@ -40,17 +42,21 @@ func start(host: Game) -> void:
 	p.battle.hit_landed.connect(_hit)
 	p.battle.ailment_ticked.connect(_tick)
 	_listen(true)
+	bench.prepare(p)
 	restart()
 
 func restore_character() -> void:
 	p.battle.hit_landed.disconnect(_hit)
 	p.battle.ailment_ticked.disconnect(_tick)
+	bench.cancel()
 	_listen(false)
 	game.judge.begin(null)
 	p.leave_practice(origin.player, _entry)
 
 func _listen(enable: bool) -> void:
-	for pair: Array in [[p.attack_started, _attack], [p.skill_cast, _cast], [p.arts.triggered, _gear],
+	for pair: Array in [[p.resource_paid,bench.paid],[p.inventory.changed,_check_trial],[p.traits.changed,_check_trial],
+			[p.skills.changed,_check_trial],[p.stars.changed,_check_trial],
+			[p.attack_started, _attack], [p.skill_cast, _cast], [p.arts.triggered, _gear],
 			[p.battle.ailment_applied, _applied], [p.battle.monster_skill, _boss_move],
 			[p.battle.hit_motion, _motion], [p.flow.resolved, _transition], [p.aerial.pursued, _pursued], [p.reversal.noted, _defended],
 			[p.counter.noted, _counter_event], [p.relic_triggered, _relic], [p.bond_triggered, _bond]]:
@@ -59,6 +65,9 @@ func _listen(enable: bool) -> void:
 			event.connect(pair[1])
 		else:
 			event.disconnect(pair[1])
+
+func _check_trial() -> void:
+	bench.check(self)
 
 func _transition(source: String, target: String, saved: float, mode: String) -> void:
 	report.journal.record("cancel", {"source": source, "target": target, "saved": roundi(saved * 1000.0), "mode": mode})
@@ -76,6 +85,7 @@ func _pursued(target: Monster) -> void:
 	report.journal.record("air", {"action":"Pursuit", "target":target.display_name})
 
 func _attack(_actor: Entity, move: AttackDef) -> void:
+	bench.trigger()
 	if move.riposte:
 		return
 	if move.skill.is_empty() and not move.branch:
@@ -88,6 +98,7 @@ func _attack(_actor: Entity, move: AttackDef) -> void:
 		report.journal.record("cast", {"key":"heavy" if move.heavy else "basic"})
 
 func _cast(def: SkillDef, _rank: int, _healed: int) -> void:
+	bench.trigger()
 	if p.is_airborne() and not def.air_form.is_empty():
 		report.journal.record("air", {"action":"Aerial form", "target":def.display_name})
 		return
@@ -128,9 +139,11 @@ func _tick(victim: Entity, kind: String, source: Entity, damage: int) -> void:
 
 ## 重建 World 使上一轮的飞行物、地面技、召唤、迟到的追击与旧受击框全部离场。
 func restart() -> void:
+	bench.cancel()
 	if report.total > 0 or report.rating.started():
 		previous = report
 	report = TrainingReport.new()
+	report.scored.connect(bench.strike)
 	game.judge.begin(report.rating)
 	_watched = null
 	if room != null:
@@ -188,6 +201,7 @@ func _spawn_boss() -> void:
 	m.facing = -1
 	m.position = room.center + Vector2(cfg.offset, 0)
 	room.monsters.append(m)
+	m.poise_eroded.connect(bench.erode)
 	room.world.add_child(m)
 	m.died.connect(room._on_boss_died)
 	# 进树会自动回满。只调起始生命，由 MonsterRite.stage_of 正常触发招式、切阶段。
@@ -261,6 +275,7 @@ func _spawn_target(i: int) -> void:
 		m.attack_started.connect(_next_lesson)
 	m.super_armor = armor
 	room.monsters[i] = m
+	m.poise_eroded.connect(bench.erode)
 	room.world.add_child(m)
 	_respawn[i] = cfg.respawn
 
@@ -277,6 +292,7 @@ func _physics_process(delta: float) -> void:
 		return
 	game.camera.watch_air(p)
 	report.advance(delta)
+	bench.advance(self,delta)
 	report.journal.check_combo(p.battle.combo)
 	if p.is_dead():
 		_revive += delta

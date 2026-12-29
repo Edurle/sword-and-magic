@@ -41,7 +41,13 @@ static func rows(p: Player, view: Dictionary, worn: Dictionary) -> Array:
 			if not a.is_empty() and a.id == b.get("id"):
 				target += "  ·  "+I18n.t("Other copy")
 			result.append([I18n.t(part.name),item(a,p.inventory.equipped.get(part.id)),target])
-	for def: SkillDef in SkillDB.skills_for(p.class_id):
+	result.append_array(choices(p.class_id,live,view))
+	return result
+
+## 实测结果复用同样的技能、符文、星盘逐项对照，输入均可为只读快照。
+static func choices(job: String, live: Dictionary, view: Dictionary) -> Array:
+	var result := []
+	for def: SkillDef in SkillDB.skills_for(job):
 		var a := _values(live.skills,def.id)
 		var b := _values(view.skills,def.id)
 		if a != b:
