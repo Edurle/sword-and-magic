@@ -5,6 +5,7 @@ extends Entity
 ##
 ## 训练场比较用 resource_paid 逐笔记录主动扣款，不把回复、受击或自然衰减混进费用。
 ## 星盘特殊星改变结算。血契只替换改型技能的 MP，露华承接直接治疗的溢出，随行只调整配置内持续区域。
+## 装备技能加级在起手时计入判定和施放事件，MP 与职业资源仍按技能书的学习等级扣除。
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
 ## 攻速 / 施放速度(和 DNF 一样): 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度——动作的时间轴按它压缩、动画跟着快;
 ## 移动速度(和 DNF 一样) = 人物表的基础值(character.json 的 move_speed, 场景里不写) x (1 + 装备 / 被动 / 增益 / 减益的 move_speed %) x 渴战 / 虚弱的倍率(见 _refresh_stats)
@@ -251,6 +252,8 @@ var _buffs: Dictionary = {}
 var _sigils: Array[Dictionary] = []
 ## 战技随换装、损坏、修复、转职和读档刷新。已生成的判定和战意回报取出手时的状态。
 var arts := GearArts.new()
+## 稀有散件追加的原生攻击单独排队，不占人物动作和技能冷却。
+var affix_strike := AffixStrike.new()
 ## 通用项链与职业战技分别判定，只认本次施放首次有效命中。
 var necklace := Necklace.new()
 var _drive_values: Dictionary = {}
@@ -384,6 +387,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
 	counter.tick(self,delta)
+	affix_strike.advance(self, delta)
 	flow.validate(self)
 	aerial.validate(self)
 	if not reversal.input(self, delta):
@@ -501,6 +505,7 @@ func _refresh_stats() -> void:
 	# 身上减速类的异常状态(霜冻那种, 任务 66)给的属性减成: 也是这一套键(见 Entity.ailment_stats)
 	_add_stats(s, ailment_stats())
 	stat_bonuses = s
+	skills.stat_bonuses = s
 	strength = CharacterDB.base_stat("str", level) + JobDB.growth(class_id, "str", level) + int(s.get("str", 0))
 	intelligence = CharacterDB.base_stat("int", level) + JobDB.growth(class_id, "int", level) + int(s.get("int", 0))
 	vitality = CharacterDB.base_stat("vit", level) + JobDB.growth(class_id, "vit", level) + int(s.get("vit", 0))
@@ -885,7 +890,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		# 强力法术: 身上的魔法纹章不够, 放不出来(MP 和冷却都不动)
 		skill_failed.emit(def, I18n.n("Needs %d sigil", "Needs %d sigils", burst_need(def), [burst_need(def)]))
 		return false
-	var rank := skills.rank(def.id)
+	var rank := skills.effective_rank(def.id)
 	var cost := mp_cost(def)
 	var life := hp_cost(def)
 	if life > 0 and hp <= life:
@@ -894,7 +899,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if mp < float(cost):
 		skill_failed.emit(def, I18n.t("Not enough MP"))
 		return false
-	var base_cost := int(def.special.at(rank))
+	var base_cost := int(def.special.at(skills.rank(def.id)))
 	var rule := skills.rune_rule(def)
 	var special_cost := WeaponRunes.cost(self,def,base_cost,rule)
 	if special < float(special_cost):
@@ -984,6 +989,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		if form != "" and not StarMotion.rules().is_empty():
 			GemImpact.apply(motion,stars.bond())
 		WeaponRunes.mark(motion,rule,special_cost)
+		AffixStrike.arm(self, motion)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -1116,6 +1122,9 @@ func _release(seg: AttackDef) -> void:
 			seg.steady = int(_special_gain.get("basic", 0)) + (seg.steady if _steady_time >= STEADY_TIME else 0)
 	if seg.kind != AttackDef.Kind.SUMMON:
 		super(seg)   # 飞行物 / 持续区域
+		if seg.affix_echo != null:
+			affix_strike.queue(self, seg.affix_echo)
+			seg.affix_echo = null
 		if not seg.afterwave.is_empty():
 			BuildMotion.release(self, seg)
 		return
@@ -1556,7 +1565,7 @@ func _tick_special(delta: float) -> void:
 ## 没有特殊能力条的人物照样磨
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	if attacker == self:
-		if hitbox.def.returned:
+		if hitbox.def.returned or hitbox.def.affix_hit:
 			return
 		flow.contact(self, target, hitbox.def, damage)
 		aerial.contact(self, target, hitbox.def, damage)
@@ -2501,6 +2510,7 @@ func _clear_combat_input() -> void:
 ## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
 ## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
+	affix_strike.clear()
 	aerial.reset()
 	necklace.clear_links()
 	_axe_tap = null

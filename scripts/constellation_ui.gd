@@ -1,5 +1,6 @@
 class_name ConstellationUI
 extends Control
+## 已学技能按装备加级后的实战等级试算。未学技能仍预览原始 1 级。
 ## 技能窗口里的星盘。城镇免费调整，训练场借用全部星点；战斗时只在原技能提示里显示已选的改型。
 const GOLD := Color("f1c784")
 const PALE := Color("fff1d1")
@@ -348,7 +349,7 @@ func _form_info(form: String, active: bool, price: int, projected: StarBook) -> 
 	var other := book.form_for(skill)
 	var replacing: String = book.bindings.get(form,"")
 	_explain.text = StarText.form_text(form,def,p,_plan)
-	_sample = I18n.t(def.display_name)+"   ·   "+("Lv.%d" % p.skills.rank(skill) if learned else I18n.t("Lv.1 preview"))
+	_sample = I18n.t(def.display_name)+"   ·   "+("Lv.%d" % p.skills.effective_rank(skill) if learned else I18n.t("Lv.1 preview"))
 	projected.assign(form,skill,p.class_id)
 	_preview = StarText.preview(p,def,form,_plan,projected)
 	if not active:

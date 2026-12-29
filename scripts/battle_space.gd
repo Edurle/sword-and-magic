@@ -490,7 +490,9 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				attacker.counter.prepare(attacker,target,hitbox,shield)
 			var link_poise := 0
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
-			if damage > 0 and shield < 0 and attacker is Player and target is Monster and not hitbox.def.returned:
+			if damage > 0 and shield < 0 and attacker is Player and target is Monster and not hitbox.def.returned and not hitbox.def.affix_hit:
+				if crit:
+					attacker.affix_strike.critical(attacker, hitbox)
 				GemImpact.landed(attacker,hitbox.def)
 				WeaponRunes.landed(attacker,hitbox.def)
 				if hitbox.def.kind == AttackDef.Kind.MELEE:

@@ -74,6 +74,9 @@ var necklace_cast: Dictionary = {}
 var bond_cast: Dictionary = {}
 ## 衍生震波不参与项链与装备连携。原招同一施放的所有判定共用一次连携机会。
 var branch := false
+## 散件附带的原生回响只存于首段。衍生的近战与飞行物另记 affix_hit，不再给职业资源。
+var affix_echo: AttackDef
+var affix_hit := false
 ## 截下的飞行物由玩家击返，独立结算，不触发二次拦截。
 var returned := false
 var pull_to_owner := false

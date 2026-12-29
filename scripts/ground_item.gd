@@ -113,9 +113,18 @@ func picture_size() -> Vector2:
 		limit = ICON if def.slot == "weapon" else 62.0
 	return fit_size(pic.get_size(), limit, true)
 
+## 秘技散件在地面就能辨认，保留稀有度色和装备原名。
+func _caption_suffix() -> String:
+	if stack.count > 1:
+		return " ×" + I18n.num(stack.count)
+	for line in stack.affixes:
+		if ArtAffixes.special(str(GearDB.affix_entry(str(line.get("id",""))).get("stat",""))):
+			return "  · " + I18n.t("Rare technique")
+	return ""
+
 func caption() -> Dictionary:
 	var def := stack.def
-	return {"name": stack.prefix() + GearDB.rolled_name(stack), "suffix": " ×" + I18n.num(stack.count) if stack.count > 1 else "",
+	return {"name": stack.prefix() + GearDB.rolled_name(stack), "suffix": _caption_suffix(),
 		"tint": ItemDB.rarity_color(def.rarity), "rank": 100 if highlighted else ItemDB.rarity_rank(def.rarity),
 		"above": label_above, "focus": highlighted, "key": SkillDB.action_key("pick_up") if highlighted else ""}
 

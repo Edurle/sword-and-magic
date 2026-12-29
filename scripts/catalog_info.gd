@@ -1,5 +1,6 @@
 class_name CatalogInfo
 extends RefCounted
+## 散件优先列出本职业的特殊词条及其上限。预览不取随机数。
 ## 装备图鉴右栏只读原件。沿用背包的战技、反应与属性说明，不生成随机实例，也不套入玩家改刻后的效果。
 
 static func effects(def: ItemDef) -> Array[String]:
@@ -46,22 +47,27 @@ static func _stats(stats: Dictionary) -> String:
 	return " · ".join(parts)
 
 ## 定向件只有第一条受难度保底。并列展示完整范围与首条范围，避免把保底误写成所有词条都生效。
-static func affixes(def: ItemDef, tier: int, kind: String) -> Array[String]:
+static func affixes(def: ItemDef, tier: int, kind: String, job := "") -> Array[String]:
 	var lines: Array[String] = []
 	if GearDB.affix_lines(def) == 0 or kind in ["", "fixed"] and not GearDB.variable(def):
 		return lines
+	var special: Array[String] = []
 	var boosted := tier >= 2 and kind in ["trophy", "target", "single"]
 	for entry: Dictionary in GearDB.affix_pool_for(def):
 		var bounds := GearDB.affix_range(entry, def.level)
 		var key := str(entry.stat)
-		var line := ItemDB.stat_name(key) + " " + _range_text(key, bounds.x, bounds.y)
+		var line := ArtText.label(key, job) + " " + _range_text(key, bounds.x, bounds.y)
 		if GearDB.variable(def):
 			line = GearDB.affix_side(entry) + "  ·  " + line
 		if boosted:
 			var floor_value := bounds.y if tier >= 3 else ceili((bounds.x + bounds.y) * 0.5)
 			line += " · " + I18n.f("First affix %s", [_range_text(key, floor_value, bounds.y)])
-		lines.append(line)
-	return lines
+		if ArtAffixes.special(key):
+			var limit := ArtText.value(key, ArtAffixes.cap(key))
+			special.append(line + "  ·  " + I18n.f("Gear cap %s", [limit]))
+		else:
+			lines.append(line)
+	return special + lines
 
 ## 在原件的词条页显示底材区间，不为预览掷点。初始件要到铁匠铺付费开启。
 static func roll_notes(def: ItemDef, job: String) -> Array[String]:
@@ -86,6 +92,8 @@ static func roll_notes(def: ItemDef, job: String) -> Array[String]:
 	return result
 
 static func _range_text(key: String, low: int, high: int) -> String:
+	if key in ArtAffixes.TRIGGERS:
+		return ArtText.value(key, low) if low == high else I18n.num(low) + "–" + ArtText.value(key, high)
 	var value := ItemDB.format_stat(key, low)
 	return value if low == high else value + "–" + ItemDB.format_stat(key, high)
 

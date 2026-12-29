@@ -1,5 +1,6 @@
 class_name TrialText
 extends RefCounted
+## 装备秘技用试打当时的职业解释，不跟随之后的职业变化。
 ## A/B 显示规则。只从完成时的独立记录取数和名字，差值统一为 B 减 A，未完成的时间没有差值。
 static func label(slot: int, name: String) -> String:
 	if slot == TrialBench.CURRENT:
@@ -98,10 +99,10 @@ static func _item(entry: Dictionary) -> String:
 		s += "  "+I18n.t("Broken")
 	return s
 
-static func _extras(piece: Dictionary) -> Array[String]:
+static func _extras(piece: Dictionary, job := "") -> Array[String]:
 	var values: Array[String] = []
 	for line: Dictionary in piece.get("affixes",[]):
-		values.append(GearDB.affix_line_text(line))
+		values.append(GearDB.affix_line_text(line, job))
 	for key: String in ["imprint_effect","imprint_trigger"]:
 		if piece.has(key):
 			values.append(I18n.t(ItemDB.item(piece[key]).display_name))
@@ -126,8 +127,8 @@ static func changes(b: TrialBench) -> Array:
 			continue
 		var label := I18n.t(part.name)
 		_pair(out,label,_item(left),_item(right))
-		var lines := _extras(left)
-		var other := _extras(right)
+		var lines := _extras(left, b.records[0].conditions.job)
+		var other := _extras(right, b.records[1].conditions.job)
 		for i in maxi(lines.size(),other.size()):
 			_pair(out,label,lines[i] if i < lines.size() else "—",other[i] if i < other.size() else "—")
 	out.append_array(KitDiff.choices(b.records[0].conditions.job,a,c))

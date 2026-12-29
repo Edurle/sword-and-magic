@@ -1,5 +1,6 @@
 class_name ShopUI
 extends CanvasLayer
+## 转换页按本职业显示秘技目标，锁定的词条保留原倍率或等级。
 ## 商店窗口(和 DNF 的 NPC 物品店 / 铁匠一样): 人物在店员旁边按 X 打开(Game 发 shop_requested)。
 ## 买卖的三页 + 商店配置了才有的五种服务(Repair / Reinforce / Disassemble / Reroll / Imprint, 见 ShopDB.Shop.services)。
 ## 普通模式在店招下显示当前报价与库存，按住 Shift 看到整批价格。购买装备可比对穿戴收益；强化预览按当前保护券和步骤显示风险。
@@ -659,7 +660,7 @@ func _add_reroll_rows(inv: Inventory, piece: ItemStack) -> void:
 		var line: Dictionary = piece.affixes[i]
 		var row_view := _add_row(piece.def, 1, 0, {"kind": "line", "index": i}, piece)
 		row_view.icon = false
-		row_view.label = GearDB.affix_caption(line, piece.def)
+		row_view.label = GearDB.affix_caption(line, piece.def, game.player.class_id)
 		row_view.name_tint = UiKit.KEY if GearDB.affix_perfect(line, piece.def) else UiKit.AFFIX
 		var held := bool(line.get("locked", false))
 		row_view.note = I18n.t("locked") if held else ""

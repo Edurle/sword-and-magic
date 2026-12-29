@@ -95,6 +95,10 @@
 				"legendary": [0,0,0,80,20]
 			},
 			"prefixes": {
+				"art_finish": "Decisive",
+				"art_sweep": "Whirling",
+				"art_point": "Keen-eyed",
+				"art_edge": "Moonlit",
 				"hp": "Stout",
 				"mp": "Wellbound",
 				"str": "Mighty",
@@ -112,6 +116,8 @@
 				"ailment_resist": "Steadfast"
 			},
 			"suffixes": {
+				"art_crit": "of Pursuit",
+				"art_echo": "of Reprise",
 				"crit": "of Talons",
 				"mcrit": "of Omens",
 				"hit": "of the Lynx",
@@ -128,6 +134,12 @@
 				"dmg_reduce": "of Shelter"
 			},
 			"pool": [
+				{"id": "art_edge", "stat": "art_edge", "min": 1, "max": 2, "weight": 2, "slots": ["weapon", "ring", "support", "top"]},
+				{"id": "art_point", "stat": "art_point", "min": 1, "max": 2, "weight": 2, "slots": ["weapon", "bracelet", "earring", "shoes"]},
+				{"id": "art_sweep", "stat": "art_sweep", "min": 1, "max": 2, "weight": 2, "slots": ["weapon", "shoulder", "belt", "magic_stone"]},
+				{"id": "art_finish", "stat": "art_finish", "min": 1, "max": 2, "weight": 2, "slots": ["weapon", "necklace", "bottom", "title"]},
+				{"id": "art_echo", "stat": "art_echo", "min": 27, "max": 48, "weight": 1.6, "slots": ["weapon", "magic_stone", "necklace", "shoes", "support"]},
+				{"id": "art_crit", "stat": "art_crit", "min": 24, "max": 46, "weight": 1.6, "slots": ["weapon", "ring", "bracelet", "earring", "title"]},
 				{"id": "steel_edge", "stat": "basic", "min": 3, "max": 9, "weight": 9, "slots": ["weapon", "ring", "bracelet"]},
 				{"id": "spellweave", "stat": "skill", "min": 2, "max": 5, "weight": 7, "slots": ["weapon", "support", "title"]},
 				{"id": "rend", "stat": "crit_dmg", "min": 3, "max": 9, "weight": 7, "slots": ["weapon", "ring", "necklace", "earring"]},

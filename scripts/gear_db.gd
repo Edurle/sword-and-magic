@@ -1,5 +1,6 @@
 class_name GearDB
 extends RefCounted
+## 散件秘技沿用原词条的部位、抽取、锁定和持久化。显示名称由当前职业决定。
 ## 定向装备分解额外返回一枚狩猎纹章，预览、空间检查和实际产出共用同一份列表。
 ## 装备的进阶规则(data/gear.json)的读取、校验和查询: 耐久怎么磨、修理多少钱、强化(成功率 / 失败的后果 / 花费 / 加什么属性)、增幅(任务 84)、分解的产物。
 ## 只放数据, 不依赖场景节点。钱和物品的改动在 Inventory 里(enhance / disassemble / repair / wear), 界面在 ShopUI 里。
@@ -822,6 +823,10 @@ static func rolled_name(stack: ItemStack) -> String:
 	ensure_loaded()
 	return _variation.title(stack) if stack != null and stack.def != null else ""
 
+static func affix_modifier(key: String) -> String:
+	ensure_loaded()
+	return _variation.prefixes.get(key, _variation.suffixes.get(key, ""))
+
 static func affix_side(entry: Dictionary) -> String:
 	ensure_loaded()
 	return I18n.t("Prefix") if _variation.prefixes.has(entry.stat) else I18n.t("Suffix")
@@ -833,13 +838,14 @@ static func affix_perfect(line: Dictionary, def: ItemDef) -> bool:
 	var bounds := affix_range(e, def.level)
 	return bounds.y > bounds.x and line.get("value") == bounds.y
 
-static func affix_caption(line: Dictionary, def: ItemDef) -> String:
-	var text := affix_line_text(line)
+static func affix_caption(line: Dictionary, def: ItemDef, job := "") -> String:
+	var text := affix_line_text(line, job)
 	if text.is_empty() or not variable(def):
 		return text
 	var e := affix_entry(str(line.id))
 	var bounds := affix_range(e, def.level)
-	return "%s · %s  [%s–%s]" % [affix_side(e), text, I18n.num(bounds.x), I18n.num(bounds.y)]
+	var tag := I18n.t("Rare technique") if ArtAffixes.special(e.stat) else affix_side(e)
+	return "%s · %s  [%s–%s]" % [tag, text, I18n.num(bounds.x), I18n.num(bounds.y)]
 
 ## 词条 id 在池子里的那一条({id, stat, min, max, per_level, weight, slots, rarities}); 没有返回空字典
 static func affix_entry(id: String) -> Dictionary:
@@ -929,11 +935,11 @@ static func affix_reroll_cost(def: ItemDef) -> Dictionary:
 	return out
 
 ## 一条词条写成一行(已翻译): "Strength +8"; 词条不认识了是空串
-static func affix_line_text(line: Dictionary) -> String:
+static func affix_line_text(line: Dictionary, job := "") -> String:
 	var e := affix_entry(str(line.get("id", "")))
 	if e.is_empty():
 		return ""
-	return "%s %s" % [ItemDB.stat_name(str(e["stat"])), ItemDB.format_stat(str(e["stat"]), float(line.get("value", 0)))]
+	return "%s %s" % [ArtText.label(e.stat, job), ArtText.value(e.stat, int(line.get("value", 0)))]
 
 ## 存档里一件装备的词条整理成信得过的(SaveDB 用), 返回 [{"id", "value", "locked"}]:
 ##   每一条要是一个 {"id", "value"}; 词条要在池子里、这一件的部位 / 稀有度用得上(不认识的丢掉); 数值要是它这个等级范围里的整数

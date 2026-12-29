@@ -1,5 +1,6 @@
 class_name SkillDB
 extends RefCounted
+## 提示的判定数值包含装备加级，下一级预览仍取决于是否还能花 SP 学习。
 ## 技能配置(data/skills.json)的读取、校验和查询。只放数据, 不依赖场景节点。
 ##
 ## 配置文件的结构:
@@ -2489,11 +2490,13 @@ static func _stats_at(stats: Dictionary, rank: int) -> Dictionary:
 ## 没学的(rank 0)显示 1 级和 2 级; 满级只有当前的值。
 ## 攻击技能按判定段来: 近身判定 / 飞行物列伤害, 持续区域再加持续时间和节拍, 召唤物列召唤的是谁、存在多久、同时几只;
 ## 带减益 / 异常状态的再各列一行
-static func value_lines(def: SkillDef, rank: int, form: Dictionary = {}) -> Array:
+static func value_lines(def: SkillDef, rank: int, form: Dictionary = {}, gear_rank := 0) -> Array:
 	var hits: Array[Dictionary] = form.get("hits", def.hits)
 	var lines: Array = []
 	var now := maxi(rank, 1)
 	if def.type == SkillDef.Type.ATTACK:
+		now += gear_rank
+		var cap := def.max_rank + gear_rank
 		var striking := 0
 		for hit in hits:
 			if hit["kind"] != AttackDef.Kind.SUMMON:
@@ -2503,31 +2506,31 @@ static func value_lines(def: SkillDef, rank: int, form: Dictionary = {}) -> Arra
 			if hit["kind"] == AttackDef.Kind.SUMMON:
 				var target: MonsterDef = MonsterDB.monster(str(hit["monster"]))
 				lines.append({"label": I18n.t("Summons"), "text": I18n.t(target.display_name) if target != null else str(hit["monster"])})
-				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, def.max_rank)})
+				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, cap)})
 				if int(hit["max"]) > 1:
 					lines.append({"label": I18n.t("At most"), "text": I18n.f("%d at once", [int(hit["max"])])})
 				continue
 			var dmg: SkillDef.Scaled = hit["damage"]
 			var label := I18n.t("Damage") if striking == 1 else I18n.f("Hit %d damage", [i + 1])
-			lines.append({"label": label, "text": _pair(dmg, now, def.max_rank, "%d%%")})
+			lines.append({"label": label, "text": _pair(dmg, now, cap, "%d%%")})
 			if hit["kind"] == AttackDef.Kind.FIELD and (form.is_empty() or hit.time.at(now) > hit.interval):
-				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, def.max_rank)})
+				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, cap)})
 				lines.append({"label": I18n.t("Interval"), "text": I18n.f("%s s", [I18n.num(float(hit["interval"]), 1)])})
 			if hit.has("finish"):
 				var ender: Dictionary = hit.finish
 				lines.append({"label": I18n.f("Spend %s", [I18n.t(ender.mark)]), "text": finish_text(ender)})
 			if hit.has("debuff"):
-				lines.append({"label": I18n.t("Debuff"), "text": _debuff_text(hit["debuff"], now, def.max_rank)})
+				lines.append({"label": I18n.t("Debuff"), "text": _debuff_text(hit["debuff"], now, cap)})
 			if hit.has("ailment"):
-				var text := _ailment_text(hit["ailment"], now, def.max_rank)
+				var text := _ailment_text(hit["ailment"], now, cap)
 				if bool(hit["dot_crit"]):   # 这一段带的持续伤害会暴击(任务 78): 那一行末尾写上
 					text += "  ·  " + I18n.t("can crit")
 				lines.append({"label": I18n.t(AilmentDB.ailment(str(hit["ailment"]["kind"])).display_name), "text": text})
 			# 背击 / 浮空的加成(任务 78): 写了的(这一级或者下一级不是 0)各列一行
 			for pair: Array in [["back", "Back attack"], ["aerial", "Aerial"]]:
 				var bonus: SkillDef.Scaled = hit[pair[0]]
-				if bonus.at(now) != 0.0 or (now < def.max_rank and bonus.at(now + 1) != 0.0):
-					lines.append({"label": I18n.t(pair[1]), "text": _pair(bonus, now, def.max_rank, "+%d%%")})
+				if bonus.at(now) != 0.0 or (now < cap and bonus.at(now + 1) != 0.0):
+					lines.append({"label": I18n.t(pair[1]), "text": _pair(bonus, now, cap, "+%d%%")})
 	elif def.type == SkillDef.Type.BUFF or def.type == SkillDef.Type.PASSIVE:
 		if def.type == SkillDef.Type.BUFF:
 			# 持续时间: 有属性加成 / 护盾 / 属性攻击(任务 82)的才有时限(只回血的放完就完了)

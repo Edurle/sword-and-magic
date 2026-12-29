@@ -55,6 +55,8 @@ func _test_necklaces() -> void:
 	book.add_sp(120)
 	book.learn("axe_wheel", p.level)
 	book.set_slot(0, "axe_wheel")
+	# 商店购买的项链能随机带冷却缩减，连携只减剩余时间，不能把出手时的总冷却重置成裸装值。
+	var expected_total := book.cooldown_time(SkillDB.skill("axe_wheel"))
 	_check(p.try_cast(0), "CHAIN: cast two-part wheel")
 	await _step(58)
 	_check(hits.size() == 2 and messages.size() == 1 and p.necklace._stars.size() == 1, "CHAIN: wheel connects twice but only one star")
@@ -76,7 +78,7 @@ func _test_necklaces() -> void:
 	p.inventory.changed.emit()
 	var left := book.cooldown_left("axe_wheel")
 	p.necklace.landed(p, m, _chain_move(p, "flame_slash"), 10)
-	_check(left > 6 and is_equal_approx(book.cooldown_left("axe_wheel"), left - 6) and book.cooldown_total("axe_wheel") == 9.0
+	_check(left > 6 and is_equal_approx(book.cooldown_left("axe_wheel"), left - 6) and is_equal_approx(book.cooldown_total("axe_wheel"),expected_total)
 		and p.necklace._stars.is_empty(), "CHAIN: three distinct skills cut the first cooldown, inventory refresh keeps the combo")
 	p.necklace.landed(p, m, _chain_move(p, "axe_wheel"), 10)
 	await _step(301)

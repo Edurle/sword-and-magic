@@ -4,6 +4,7 @@ extends RefCounted
 ## 由 Player 持有一份; 界面(SkillUI)读它、调用这里的方法, Player 按被动技能刷新能力、施放技能。
 ##
 ## 规则(和 DNF 一样):
+##   - 装备临时提高已学攻击技能的实战等级，允许超过学习上限。等级要求、学习、资源费用和保存始终用原等级。
 ##   - 学技能花 SP: 职业对(技能写了 class 的, 人物的职业链上有那一档才学得了; 要消耗特殊能力的, 职业还得有特殊能力条——没有的看不到、学不了)、
 ##     人物等级够、前置技能都学到了要求的等级、SP 够, 一级一级地学
 ##   - 天生具备的技能(技能表里 granted: true): 进到它那一档职业的时候学到 1 级、不花 SP、不看等级和前置(Player.advance_to);
@@ -45,6 +46,8 @@ var _cooldowns: Dictionary = {}
 var _extra_frame := -1
 ## 冷却时间的倍率: 1 = 技能表里的冷却。人物的属性变了的时候 Player._refresh_stats 设(见 cooldown_scale_of); 出手那一刻取一次
 var cooldown_scale := 1.0
+## 与冷却倍率一起由 Player 更新。只读，换装、磨损和切换方案时替换，不写入技能存档。
+var stat_bonuses := {}
 ## 人物持有的星盘，独立使用技能书时为空。
 var stars: StarBook
 ## 这个角色重置过几次技能: 下一次重置的花费按它算(见 reset_all / SkillDB.reset_cost)
@@ -62,6 +65,16 @@ func _init() -> void:
 # ---------------------------------------------------------------- 查询
 func rank(id: String) -> int:
 	return int(ranks.get(id, 0))
+
+## 主动攻击的施放和面板试算共用这个等级。不能用装备学会新招或取得前置资格。
+func effective_rank(id: String) -> int:
+	var learned := rank(id)
+	if learned <= 0 or stat_bonuses.is_empty():
+		return learned
+	var def := SkillDB.skill(id)
+	if def == null or def.type != SkillDef.Type.ATTACK:
+		return learned
+	return learned + ArtAffixes.bonus(stat_bonuses, class_id, id)
 
 func is_learned(id: String) -> bool:
 	return rank(id) > 0

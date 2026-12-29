@@ -1,5 +1,6 @@
 class_name RunePanel
 extends Control
+## 已学技能按装备加级后的实战等级试算。未学技能仍预览原始 1 级。
 ## 技能页的刻印面板。选中只试算，确认时才写 SkillBook。练习借用原有角色快照。
 const GOLD := Color("edc388")
 const IVORY := Color("fff0d0")
@@ -216,7 +217,7 @@ func _draw() -> void:
 
 func _details() -> void:
 	_icon(selected,Rect2(540,121,64,64),true)
-	var level := _p.skills.rank(selected.id)
+	var level := _p.skills.effective_rank(selected.id)
 	var form := _p.stars.form_for(selected.id)
 	var label := I18n.t(selected.display_name)+"    Lv."+str(maxi(1,level))
 	_text(621,121,334,label,22,IVORY)

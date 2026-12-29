@@ -1,5 +1,6 @@
 class_name Inventory
 extends RefCounted
+## 装备秘技叠加封顶后再比较属性，耐久耗尽的单件不参与。
 ## 兑换定向目标先核对角色、关卡、纹章和空格，扣款及写入物品后只发一次 changed。
 ## 铁匠铺刻印只从背包提取，改刻也允许已穿戴的首领装备。按实物身份校验并在同一角色内收录。
 ## 玩家的物品(纯数据, 不依赖场景节点): 物品栏(按类型分页)、身上的装备、快捷栏。
@@ -651,6 +652,10 @@ static func _totals_for(gear: Dictionary) -> Dictionary:
 		_add_stats(totals, s.enhance_stats())
 		_add_stats(totals, s.amplify_stats())   # 红字(任务 84): 增幅的装备多出来的那一样四维
 		_add_stats(totals, s.affix_stats())   # 随机词条(任务 85)
+	# 换装比较和人物实战都使用封顶后的秘技，溢出部分不能虚报提升。
+	for key: String in totals:
+		if ArtAffixes.special(key):
+			totals[key] = ArtAffixes.power(totals, key)
 	return totals
 
 ## 身上穿着的、没磨损的装备带的属性攻击(任务 82)并在一起, 去重、按属性的次序: 人物的攻击都带上这些属性(见 Player._collect_attack_elements)

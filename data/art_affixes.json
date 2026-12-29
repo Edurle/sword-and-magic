@@ -1,0 +1,14 @@
+{
+	"rank_cap": 3,
+	"echo_cap": 80,
+	"crit_cap": 75,
+	"crit_cooldown_ms": 2000,
+	"delay_ms": 180,
+	"jobs": {
+		"warrioress": {"art_edge":"moon_hook", "art_point":"flame_slash", "art_sweep":"axe_wheel", "art_finish":"sky_splitter"},
+		"archer": {"art_edge":"pin_feather", "art_point":"flying_blade", "art_sweep":"twin_fang", "art_finish":"sunshaft"},
+		"steamwright": {"art_edge":"steam_bolt", "art_point":"rivet_salvo", "art_sweep":"flywheel", "art_finish":"pressure_cannon"},
+		"sorceress": {"art_edge":"thunder_strike", "art_point":"ember_bolt", "art_sweep":"ice_blades", "art_finish":"fire_ball"},
+		"swordsman": {"art_edge":"wave_slash", "art_point":"rising_slash", "art_sweep":"triple_slash", "art_finish":"blade_storm"}
+	}
+}

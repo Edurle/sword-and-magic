@@ -1,6 +1,7 @@
 class_name SkillSlot
 extends ItemSlot
 ## 技能格子(技能树窗口 / 技能栏): 画技能图标、等级、键帽、冷却; 指令锁着的技能(树里)左上角一把小锁。
+## 有技能等级词缀时标为「已学+加级」，加减按钮仍按已学等级判断。
 ## 鼠标的按下 / 松开 / 悬停沿用 ItemSlot 的(clicked / released / hover_changed), 界面按它们做拖动。
 ## 格子里放什么、什么样子由 SkillUI 设; 点到 + / − 只报上去, 学不学由 SkillBook 决定。
 
@@ -33,6 +34,11 @@ var rank := 0:
 			return   # 界面每帧都设一遍: 没变不重画
 		rank = value
 		queue_redraw()
+var gear_rank := 0:
+	set(value):
+		if gear_rank != value:
+			gear_rank = value
+			queue_redraw()
 var look := Look.LEARNED:
 	set(value):
 		if look == value:
@@ -176,7 +182,7 @@ func _combat_skill() -> void:
 		if rank == 0:
 			UiKit.draw_lock(self, size * 0.5 + Vector2(0, 3), BattleTrim.BRIGHT, 1.45)
 		elif _over:
-			BattleTrim.text(self, Rect2(5, 2, 34, 16), skill.rank_text(rank), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+			BattleTrim.text(self, Rect2(5, 2, 34, 16), rank_label(), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
 		# 紧凑的资源标记，留出接招箭头和按键位置。纹章爆发使用较宽的组合名。
 		elif resource_hint != "" and cooldown <= 0 and weave_label == "":
 			var hint := Rect2(5, 4, size.x - 10, 15)
@@ -213,6 +219,9 @@ func _combat_skill() -> void:
 	if _over:
 		BattleTrim.line(self, inner, Color.WHITE, 1.5)
 	BattleTrim.key(self, key_label, false, skill != null or _over)
+
+func rank_label() -> String:
+	return "%d+%d" % [rank, gear_rank] if gear_rank > 0 else skill.rank_text(rank)
 
 func _draw() -> void:
 	_draw_skill()
@@ -262,8 +271,8 @@ func _draw_skill() -> void:
 			Look.LEVEL:
 				_center_text(font, "Lv.%d" % skill.req_level, 12, UiKit.TEXT)
 			Look.LEARNED:
-				var text := skill.rank_text(rank)
-				var color := UiKit.KEY if rank >= skill.max_rank else UiKit.TEXT
+				var text := rank_label()
+				var color := UiKit.KEY if gear_rank > 0 or rank >= skill.max_rank else UiKit.TEXT
 				draw_string_outline(font, Vector2(4.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
 				draw_string(font, Vector2(4.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(color, alpha))
 		if show_buttons and (look == Look.LEARNED or look == Look.READY):

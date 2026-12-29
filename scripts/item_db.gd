@@ -95,7 +95,14 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 ## cdr / cd_recovery 是冷却缩减 / 冷却恢复速度(任务 67, 和 DNF 一样的两种词条, %): 技能的冷却 x (1 - cdr / 100) / (1 + cd_recovery / 100),
 ## 两种合起来最多缩掉 combat.cooldown.max_reduction%(配置里 70); 减益写负的让冷却变长(见 SkillBook.cooldown_scale_of)。只管技能, 消耗品自己的冷却不吃
 ## rush_lift 至 rush_distance 是装备战斗词条，由 GearArts 从完好装备总值读取。
+## art_ 开头的秘技按职业链绑定攻击技能，由 ArtAffixes 限制装备总加成。
 const STAT_INFO := {
+	"art_edge": {"name": "Signature rank", "kind": "int"},
+	"art_point": {"name": "Follow-up rank", "kind": "int"},
+	"art_sweep": {"name": "Flurry rank", "kind": "int"},
+	"art_finish": {"name": "Finisher rank", "kind": "int"},
+	"art_echo": {"name": "Skill echo", "kind": "pct"},
+	"art_crit": {"name": "Critical follow-up", "kind": "pct"},
 	"rush_lift": {"name": "Rush launch", "kind": "int"},
 	"field_pull": {"name": "Area pull", "kind": "int"},
 	"air_echo": {"name": "Air hit blast", "kind": "pct"},

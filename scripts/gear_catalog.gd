@@ -1,5 +1,6 @@
 class_name GearCatalog
 extends RefCounted
+## 图鉴检索也包括本职业能在该部位掷到的秘技和技能名称。
 ## 图鉴只保留本职业能用的原型。索引按职业建一次，重开时重算持有、可达与本地化文本。
 const KINDS := {
 	"trophy": "Boss exclusive", "target": "Seal exchange", "single": "Special gear",
@@ -41,7 +42,7 @@ func prepare(host: Game) -> void:
 				break
 		_labels[id] = I18n.t(KINDS[kind]) if _index.has(id) else I18n.t("Other sources")
 		_terms[id] = " ".join([I18n.t(def.display_name), def.display_name, I18n.t(ItemDB.slot_name(def.slot)),
-			I18n.t(ItemDB.rarity_name(def.rarity)), _labels[id], " ".join(CatalogInfo.effects(def))]).to_lower()
+			I18n.t(ItemDB.rarity_name(def.rarity)), _labels[id], " ".join(CatalogInfo.effects(def)), ArtText.search_terms(def, job)]).to_lower()
 	_items.sort_custom(_order)
 
 func _order(a: ItemDef, b: ItemDef) -> bool:
@@ -151,7 +152,7 @@ func notes(tab: int) -> Array[String]:
 	if tab == 0:
 		return CatalogInfo.effects(item)
 	if tab == 1:
-		lines = CatalogInfo.affixes(item, tier, route().get("kind", ""))
+		lines = CatalogInfo.affixes(item, tier, route().get("kind", ""), _job)
 		if GearDB.variable(item):
 			return CatalogInfo.roll_notes(item, _job) + lines
 		if lines.is_empty():

@@ -1,5 +1,6 @@
 class_name StarText
 extends RefCounted
+## 已学技能按装备加级后的实战等级试算。未学技能仍预览原始 1 级。
 ## 星盘和技能提示共用文案。预览只构造一份新的攻击实例，不花资源、不写装备触发器。
 const TERMS := {"flat":"Per hit +%d","power":"Power +%d%%","stun":"Stagger +%d ms","poise":"Poise +%d","afflict":"Shock %d%%"}
 
@@ -68,7 +69,7 @@ static func estimate(p: Player, def: SkillDef, form: String, values: Dictionary,
 
 ## 符文试配与星盘共用施放次序。使用常态技能，不模拟已经消耗的特殊资源或地牢内的临时蓄势。
 static func project(p: Player, def: SkillDef, form: String, values: Dictionary, projected: StarBook = null, rune_override := "@") -> Dictionary:
-	var motion := SkillDB.attack(def,maxi(1,p.skills.rank(def.id)),p.skill_damage_scale(def.id),p._speed_of(def,rune_override),p.sigil_mix(),p.is_bloodthirsty())
+	var motion := SkillDB.attack(def,maxi(1,p.skills.effective_rank(def.id)),p.skill_damage_scale(def.id),p._speed_of(def,rune_override),p.sigil_mix(),p.is_bloodthirsty())
 	p.arts.apply(motion,p.is_bloodthirsty())
 	p.arts.preview(motion)
 	var chart := p.stars if projected == null else projected

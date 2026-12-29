@@ -1,4 +1,5 @@
 extends CanvasLayer
+## 角标和提示中的加级只用于技能判定，升级按钮和资源消耗仍按学习等级。
 ## 标出已生效的装备效果及魔法石剩余充能时间。
 ## 技能符文沿用技能书与训练快照，城镇和练习场可调整，战斗中看技能提示。
 ## 技能的界面: 底部的技能栏、增益图标、技能树窗口(K)、提示框、重置确认框。
@@ -508,6 +509,7 @@ func _refresh() -> void:
 	# 拖动: 来源格子变淡, 影子格子跟着鼠标(只能拖技能树里学了的活动技能和技能栏里的格子)
 	var dragging := _drag != null and (_drag.skill != null and (_bar_views.has(_drag) or _draggable(_drag)))
 	for view in _tree.all_slots() + _bar_views:
+		view.gear_rank = book.effective_rank(view.skill.id) - view.rank if view.skill != null else 0
 		view.attuned = view.skill != null and player.arts.linked(view.skill.id)
 		view.rune = book.rune_for(view.skill.id) if view.skill != null else ""
 		view.held = dragging and view == _drag
@@ -515,6 +517,7 @@ func _refresh() -> void:
 	if dragging:
 		_ghost.skill = _drag.skill
 		_ghost.rank = _drag.rank
+		_ghost.gear_rank = _drag.gear_rank
 		_ghost.look = SkillSlot.Look.LEARNED
 		_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
 	if _tooltip.visible and _hovered != null:
@@ -594,13 +597,23 @@ func _show_tooltip(view: SkillSlot) -> void:
 	for child in _tt_rows.get_children():
 		_tt_rows.remove_child(child)
 		child.queue_free()
+	var effective := book.effective_rank(def.id)
+	if effective > rank:
+		_tt_kind.text = "%s · %s · Lv.%d" % [owner, SkillDB.type_name(def), effective]
+		_row(I18n.t("Skill rank"), I18n.f("Learned %d  ·  Gear +%d  →  Lv.%d", [rank, effective - rank, effective]), UiKit.KEY)
+	if rank > 0:
+		for key: String in ArtAffixes.TRIGGERS:
+			var percent := ArtAffixes.power(book.stat_bonuses, key)
+			if percent > 0 and ArtAffixes.target(key, player.class_id) == def.id:
+				var text := I18n.f("After %s s · %d%% power", [I18n.num(ArtAffixes.delay(), 2), percent]) if key == "art_echo" else I18n.f("%s s CD · %d%% power", [I18n.num(ArtAffixes.cooldown()), percent])
+				_row(ItemDB.stat_name(key), text, Color("d6b2ff"))
 	var form := SkillDB.weave(def, player.sigil_mix()) if player.burst_ready(def) else {}
 	if not form.is_empty():
 		_tt_name.text += " · " + I18n.t(form.name)
 		_row(I18n.t("Element"), ItemDB.element_names(form.elements), UiKit.TEXT)
 	var preview := def.weaves.is_empty() or not form.is_empty()
 	if preview:
-		for line in SkillDB.value_lines(def, rank, form):
+		for line in SkillDB.value_lines(def, rank, form, effective - rank):
 			_row(line["label"], line["text"], UiKit.GOOD)
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
