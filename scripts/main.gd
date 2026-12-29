@@ -96,6 +96,7 @@ func _ready() -> void:
 	overlay.game = game
 	hud.battle = battle
 	hud.bind_game(game)
+	game.gear_sorted.connect(func(message: String) -> void: hud.queue_banner(message,UiKit.KEY,2.6))
 	items.game = game
 	items.player = game.player
 	skills_ui.game = game

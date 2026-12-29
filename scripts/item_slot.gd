@@ -6,6 +6,8 @@ extends Control
 ## 角上的强化等级: 普通的 +3 是金色, 增幅的(打了红字的装备, 任务 84)是红色——DNF 的"红字装备"; 增幅书选装备的时候能打的格子描一圈红框(targetable)。
 ## 带随机词条的装备左上角画小圆点，筛选关注标记在左下角，收藏锁在右下角。大堆叠简写，完整数量在提示框里。
 
+## Alt + 右键请求试穿，背包外不触发常规操作。
+signal insight_requested(slot: ItemSlot)
 ## Ctrl + 右键单独上报，避免触发普通穿脱或使用。
 signal favorite_requested(slot: ItemSlot)
 ## 按下。mouse_button = 左键 / 右键, shift = 按着 Shift
@@ -104,7 +106,9 @@ func _gui_input(event: InputEvent) -> void:
 	if mb == null or not (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT):
 		return
 	accept_event()
-	if mb.pressed and mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
+	if mb.pressed and mb.alt_pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
+		insight_requested.emit(self)
+	elif mb.pressed and mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
 		favorite_requested.emit(self)
 	elif mb.pressed:
 		clicked.emit(self, mb.button_index, mb.shift_pressed)

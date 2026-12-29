@@ -10,6 +10,7 @@ extends CanvasLayer
 ## 数据在玩家的 Inventory 里; 这里只显示它、调用它的方法移动物品。人物能力由 Player 自己按装备刷新。
 ##
 ## 操作(和 DNF 一样):
+##   Alt + 右键       物品栏装备打开同部位换装试算，筛选、穿戴与锁定状态均不变。
 ##   Ctrl + 右键      收藏锁定 / 解锁身上或背包装备，锁定后可穿脱和移动，不可丢弃。收藏筛选可叠加关注与搜索。
 ##   Shift + 右键     点背包或身上的带孔白色散件，打开镶嵌面板；Esc / 物品栏键先关镶嵌。
 ##   I / Esc          开关物品栏窗口          1 ~ 6   使用快捷栏里的消耗品
@@ -20,7 +21,7 @@ extends CanvasLayer
 ##                    增幅书(任务 84)是选目标的: 右键一下进入"选一件装备", 再左键点物品栏装备页 / 纸娃娃上的一件(能打的格子描红框)——
 ##                    Esc / 右键 / 点到别的格子取消(见 _targeting / _on_slot_clicked / _write_hints)
 ##   Shift + 左键     快速移动: 物品栏里的装备 -> 部位, 部位 -> 物品栏, 物品栏和快捷栏之间的消耗品
-##   整理 Sort        整理当前分类，拿着物品或选择目标时禁用
+##   整理 Sort        整理当前分类，旁边规则按钮单开自动整理面板。拿着物品或选择目标时禁用
 ##   拖 EQUIPMENT 标题  把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
 ## 物品栏那一列最下面一行靠右是身上带着的金币(和 DNF 一样金币不是物品, 写在物品栏窗口里)。
 ## 同一组 24 格按页复用。未检索时直接访问本页，检索后仍指向原来的物品栏格子；滚轮可在拖动时翻页。
@@ -79,6 +80,10 @@ var _chest_button: Button
 var _filter_button: Button
 var _chest := ChestPanel.new()
 var _filter := LootFilterPanel.new()
+var _rules: Button
+var _organize := OrganizePanel.new()
+var _insight := InsightPanel.new()
+var _tt_insight: Label
 var _hand_piece: ItemStack
 var _target_book: ItemStack
 var _confirm_piece: ItemStack
@@ -180,6 +185,10 @@ func _ready() -> void:
 	_chest.closed.connect(_sync_pin)
 	_filter.closed.connect(_sync_pin)
 	_filter.changed.connect(_filter_changed)
+	add_child(_organize)
+	_organize.closed.connect(_sync_pin)
+	add_child(_insight)
+	_insight.closed.connect(_sync_pin)
 	if player != null:
 		_bind()
 
@@ -213,7 +222,7 @@ func _filter_changed() -> void:
 	_refresh()
 
 func _panel_open() -> bool:
-	return _socket_panel.visible or _chest.visible or _filter.visible
+	return _socket_panel.visible or _chest.visible or _filter.visible or _organize.visible or _insight.visible
 
 func _close_panels() -> void:
 	if _socket_panel.visible:
@@ -222,6 +231,10 @@ func _close_panels() -> void:
 		_chest.close()
 	if _filter.visible:
 		_filter.close()
+	if _organize.visible:
+		_organize.close()
+	if _insight.visible:
+		_insight.close()
 
 func _in_town() -> bool:
 	return SharedChest.available(game)
@@ -229,19 +242,39 @@ func _in_town() -> bool:
 func _update_actions() -> void:
 	var busy := _hand != null or _targeting != null
 	_sort.disabled = busy
+	_rules.disabled = busy or game == null or game.place is TrainingGround
+	if _organize.visible and _rules.disabled:
+		_organize.close()
 	_filter_button.disabled = busy or game == null
 	_chest_button.disabled = busy or not _in_town()
 	if _chest.visible and not _in_town():
 		_chest.close()
 
-func _open_panel(chest: bool) -> void:
-	if not is_open() or game == null or _panel_open() or _confirm.visible or _hand != null or _targeting != null:
-		return
-	if UiWindow.pinned() != null or (chest and not _in_town()):
-		return
+func _prepare_panel() -> bool:
+	if not is_open() or _panel_open() or _confirm.visible or _hand != null or _targeting != null or UiWindow.pinned() != null:
+		return false
 	_search.release_focus()
 	hide_tooltip()
 	_hovered = null
+	return true
+
+func _open_rules() -> void:
+	if game != null and not game.place is TrainingGround and _prepare_panel():
+		_organize.open(game)
+		_sync_pin()
+
+func _open_insight(view: ItemSlot) -> void:
+	var ref: Inventory.Ref = view.get_meta("ref")
+	var piece := view.stack
+	if ref.container != Inventory.Ref.BAG or piece == null or piece.def.type != ItemDef.Type.EQUIPMENT:
+		return
+	if inventory != null and piece == inventory.stack_at(ref) and _prepare_panel():
+		_insight.open(player, piece)
+		_sync_pin()
+
+func _open_panel(chest: bool) -> void:
+	if game == null or (chest and not _in_town()) or not _prepare_panel():
+		return
 	if chest:
 		_chest.open(game)
 	else:
@@ -251,6 +284,8 @@ func _open_panel(chest: bool) -> void:
 ## 身上的装备磨了一下(打中 / 被打中): 开着的提示框里的耐久那一行重写。格子里不写耐久, 别的不用动
 func _on_worn() -> void:
 	_socket_panel.sync()
+	if _insight.visible:
+		_insight.sync()
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 
@@ -271,6 +306,10 @@ func _input(event: InputEvent) -> void:
 				_chest.cancel()
 			elif _filter.visible:
 				_filter.cancel()
+			elif _organize.visible:
+				_organize.cancel()
+			elif _insight.visible:
+				_insight.cancel()
 			else:
 				_socket_panel.cancel()
 			get_viewport().set_input_as_handled()
@@ -437,6 +476,7 @@ func _make_slot(ref: Inventory.Ref, caption := "", key_label := "") -> ItemSlot:
 	view.key_label = key_label
 	view.clicked.connect(_on_slot_clicked)
 	view.favorite_requested.connect(_toggle_favorite)
+	view.insight_requested.connect(_open_insight)
 	view.released.connect(_on_slot_released)
 	view.hover_changed.connect(_on_slot_hover)
 	_slots[ref.key()] = view
@@ -617,6 +657,10 @@ func _refresh() -> void:
 		_chest.sync()
 	if _filter.visible:
 		_filter.sync()
+	if _insight.visible:
+		_insight.sync()
+	if _organize.visible:
+		_organize.sync()
 	if _hand == null or inventory.stack_at(_hand) != _hand_piece:
 		_hand = null
 		_hand_piece = null
@@ -871,6 +915,9 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 			_tt_mark.text = I18n.f("Marked  ·  %s", [_hovered.reason])
 	_tt_mark.visible = not _tt_mark.text.is_empty()
 	_tt_favorite.visible = stack != null and _hovered != null and stack.def.type == ItemDef.Type.EQUIPMENT
+	_tt_insight.visible = _tt_favorite.visible and (_hovered.get_meta("ref") as Inventory.Ref).container == Inventory.Ref.BAG
+	if _tt_insight.visible:
+		_tt_insight.text = I18n.t("Alt + right-click to compare full loadouts")
 	if _tt_favorite.visible:
 		_tt_favorite.text = I18n.t("Favorite locked  ·  Ctrl + right-click to unlock") if stack.favorite else I18n.t("Ctrl + right-click to favorite and lock")
 	_tt_name.add_theme_color_override("font_color", tint)
@@ -1509,6 +1556,8 @@ func _browser_text() -> void:
 	_chest_button.text = I18n.t("Shared chest")
 	_chest_button.tooltip_text = I18n.t("Available in town")
 	_filter_button.text = I18n.t("Loot filter")
+	_rules.text = I18n.t("Rules")
+	_rules.tooltip_text = I18n.t("Automatic sorting rules")
 	_first.tooltip_text = I18n.t("First page")
 	_prev.tooltip_text = I18n.t("Previous page")
 	_next.tooltip_text = I18n.t("Next page")
@@ -1572,6 +1621,7 @@ func _build_bag() -> VBoxContainer:
 		head.add_theme_constant_override("separation", 2)
 		_favorite.draw.connect(func() -> void: ItemSlot.draw_favorite(_favorite, _favorite.size * 0.5))
 		_add_pager(query)
+		_rules = _tool(query, "", _open_rules)
 	_bag_grid = GridContainer.new()
 	_bag_grid.columns = Inventory.TAB_GRID.x
 	_bag_grid.add_theme_constant_override("h_separation", int(GAP))
@@ -1590,7 +1640,9 @@ func _build_bag() -> VBoxContainer:
 	else:
 		_add_pager(foot)
 		_sort = _tool(foot, I18n.t("Sort"), _on_sort)
-		_sort.custom_minimum_size.x = 78
+		_sort.custom_minimum_size.x = 56
+		_rules = _tool(foot, "", _open_rules)
+		_rules.custom_minimum_size.x = 58
 		foot = _tools(box)
 		_add_actions(foot)
 	var hints := VBoxContainer.new()
@@ -1706,6 +1758,7 @@ func _build_tooltip() -> void:
 		_compare_rows.add_theme_constant_override("h_separation", 10)
 		_compare_rows.add_theme_constant_override("v_separation", 0)
 		_comparison.add_child(_compare_rows)
+	_tt_insight = UiKit.label("", WardrobeTrim.LIGHT, 12, box)
 	_tt_favorite = UiKit.label("", Color("81f6df"), 12, box)
 	_tt_hint = UiKit.label("", UiKit.KEY, 12, box)
 	_tt_price = UiKit.label("", UiKit.HINT, 12, box)

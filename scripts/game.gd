@@ -46,6 +46,7 @@ extends Node2D
 signal place_changed(place: Node)
 signal transition_started
 signal transition_finished
+signal gear_sorted(message: String)
 ## 要打开大地图了(走进了某扇门 / 按了 N / 结算画面上的"选择地下城"): area_id 不为空时打开后放大到那个大陆的大陆地图并选中它。界面(WorldMapUI)接上它
 signal world_map_requested(area_id: String)
 ## 通关了一个地牢, 并且由此解锁了下一档难度(飘字用)
@@ -655,8 +656,13 @@ func _go(build: Callable, spawn_at: Callable, title: String, sub: String) -> voi
 		return   # 上一次切换还没结束
 	transition_started.emit()
 	await _fade_to(1.0, title, sub)
+	var from_dungeon := place is Dungeon
 	_swap(build.call(), spawn_at)
 	await _fade_to(0.0)
+	if from_dungeon and place is PlaceMap:
+		var message := player.organizer.on_return(self)
+		if not message.is_empty():
+			gear_sorted.emit(message)
 
 ## 换地点: 玩家先回到 Game 下面, 旧的地点整个换掉, 再把新的加进来。
 func _swap(new_place: Node, spawn_at: Callable) -> void:

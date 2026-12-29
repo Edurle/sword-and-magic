@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## 文件的结构(version 是格式版本):
 ##   装备另存 sockets（孔序）或 epic_roll（本体印记数值），legacy_roll 标记升级时保留的旧版词条。
-##   {"version": 21, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 22, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -69,7 +69,8 @@ extends RefCounted
 ## 版本 19 物品栏可选 etchings，按顺序保存角色尚未使用的紫装秘纹。
 ## 版本 20 各类背包按需分页。大于 JSON 安全整数的物品数量存为十进制字符串。
 ## 版本 21 装备实例可选 favorite，普通物品和未收藏装备省略。
-const VERSION := 21
+## 版本 22 可选 player.organizer。旧角色无规则，自动收藏及回城入库均关闭。
+const VERSION := 22
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -222,6 +223,10 @@ static func sanitize(data: Dictionary) -> Dictionary:
 		var filter := LootFilter.sanitize(player.loot_filter,errors)
 		if not filter.is_empty():
 			out.player.loot_filter = filter
+	if version >= 22 and player.has("organizer"):
+		var rules := GearOrganizer.sanitize(player.organizer,errors)
+		if not rules.is_empty():
+			out.player.organizer = rules
 	var kits := BattleKits.sanitize(player.get("kits",{}),out.player["class"],errors)
 	if not kits.is_empty():
 		out.player["kits"] = kits
@@ -248,6 +253,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version < 22 and data.get("player") is Dictionary:
+		data.player.erase("organizer")
 	if from_version < 21 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
 		if from_version < 19:
 			data.player.inventory.erase("etchings")

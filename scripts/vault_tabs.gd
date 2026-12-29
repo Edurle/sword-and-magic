@@ -2,6 +2,7 @@ class_name VaultTabs
 extends RefCounted
 ## 物品只在共享仓库里存一份。分类与自建标签正交，按原格号记归属，移动前后都不改角色物品格式。
 ## 空串表示未分类，* 是所有标签的只读视图。重命名和排序只动标签表，删除时释放归属。
+## 标签编号单调递增，删掉旧标签后绝不让整理规则指向同名新标签。
 const ALL := "*"
 const NONE := ""
 const MAX_NAME := 14
@@ -9,6 +10,7 @@ const COLORS := [Color("edbe72"),Color("8ad5ff"),Color("afebbb"),Color("ef93a1")
 var order: Array[String] = []
 var _labels := {}
 var _places := {}
+var _last_id := 0
 
 func has(key: String) -> bool:
 	return key == NONE or _labels.has(key)
@@ -39,15 +41,16 @@ func valid_name(label: String, except := "") -> bool:
 	return true
 
 func add(label: String, color_index: int) -> String:
-	var n := order.size()+1
-	while has(str(n)):
-		n += 1
+	if _last_id >= ItemStack.MAX_COUNT:
+		return NONE
+	var n := _last_id+1
 	return str(n) if _insert(str(n),label.strip_edges(),color_index) else NONE
 
 func _insert(key: String, label: String, color_index: int) -> bool:
 	if has(key) or ItemStack.decode_count(key) <= 0 or color_index < 0 or color_index >= COLORS.size() or not valid_name(label):
 		return false
 	order.append(key)
+	_last_id = maxi(_last_id,ItemStack.decode_count(key))
 	_labels[key] = {"title":label,"tone":color_index}
 	return true
 
@@ -100,10 +103,10 @@ func to_save() -> Dictionary:
 	for tab: String in _places:
 		if not _places[tab].is_empty():
 			places[tab] = _places[tab]
-	return {"labels":labels,"places":places}
+	return {"labels":labels,"places":places,"last_id":str(_last_id)}
 
 ## JSON 中的格号键是十进制字符串。未知标签或指向空格的记录都不可静默覆盖。
-func restore(raw: Variant, inventory: Inventory) -> bool:
+func restore(raw: Variant, inventory: Inventory, require_counter := false) -> bool:
 	if not raw is Dictionary or not raw.get("labels") is Array or not raw.get("places") is Dictionary:
 		return false
 	var fresh := VaultTabs.new()
@@ -123,6 +126,15 @@ func restore(raw: Variant, inventory: Inventory) -> bool:
 			if not key is String or not fresh._labels.has(key):
 				return false
 			fresh.mark(Inventory.Ref.bag(tab,i),key)
+	if require_counter or raw.has("last_id"):
+		var value: Variant = raw.get("last_id")
+		if not value is String or (value != "0" and ItemStack.decode_count(value) < 1):
+			return false
+		var last := ItemStack.decode_count(value)
+		if last < fresh._last_id:
+			return false
+		fresh._last_id = last
+	_last_id = fresh._last_id
 	order = fresh.order
 	_labels = fresh._labels
 	_places = fresh._places

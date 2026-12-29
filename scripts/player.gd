@@ -188,6 +188,7 @@ var exp := 0
 var inventory: Inventory = null
 ## 角色单独保存关注条件，地面和仓库共用，不改变实际掉落。
 var loot_filter := LootFilter.new()
+var organizer := GearOrganizer.new()
 ## 技能: SP、每个技能的等级、技能栏、冷却
 var skills: SkillBook = null
 ## 任务日志和成就(接了哪些任务、进度、完成过哪些、达成了哪些成就)
@@ -777,6 +778,9 @@ func _on_equip_refused(def: ItemDef) -> void:
 func to_save() -> Dictionary:
 	var data := {"level": level, "exp": exp, "name": player_name, "class": class_id, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save(),
 		"traits": traits.to_save()}
+	var rules := organizer.to_save()
+	if not rules.is_empty():
+		data["organizer"] = rules
 	var filters := loot_filter.to_save()
 	if not filters.is_empty():
 		data["loot_filter"] = filters
@@ -808,6 +812,7 @@ func apply_save(data: Dictionary) -> void:
 	stars.apply_save(data.get("stars",{}))
 	kits.apply_save(data.get("kits",{}))
 	loot_filter.apply_save(data.get("loot_filter",{}))
+	organizer.apply_save(data.get("organizer",{}))
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
 	debuffs.clear()
@@ -3000,7 +3005,15 @@ func _store_drop(item: GroundItem) -> bool:
 	var count: int = item.stack.count
 	# 原样进物品栏: 装备带着自己的强化等级 / 耐久(见 Inventory.add_stack)。全部放下了 = 这一格的对象可能就是物品栏里那一格(不能再在它上面减个数),
 	# 只把地上的节点收走; 放下了一部分的才从这一堆里拿
+	# 在物品栏发出变动信号前设置收藏。自己扔到地上的装备不算新战利品。
+	var locked := item.dropped and organizer.protect_pickup(self,item.stack)
+	if locked:
+		item.stack.favorite = true
 	var taken := inventory.add_stack(item.stack)
+	if taken > 0:
+		organizer.remember(item.stack,item.dropped)
+	elif locked:
+		item.stack.favorite = false
 	var left := count - taken
 	item_picked.emit(def, taken, left)
 	if taken > 0:

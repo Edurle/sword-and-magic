@@ -112,8 +112,8 @@ func _test_favorite_save() -> void:
 	var file := _sample_save()
 	file.player.inventory = inv.to_save()
 	var raw: Dictionary = file.player.inventory
-	_check(SaveDB.VERSION == 21 and raw.bag.equipment[24].get("favorite", false) and raw.equipped.weapon.get("favorite", false)
-		and not raw.bag.equipment[0].has("favorite") and not raw.bag.material[0].has("favorite"), "FAVORITE: v21 writes only true marks on equipment")
+	_check(SaveDB.VERSION == 22 and raw.bag.equipment[24].get("favorite", false) and raw.equipped.weapon.get("favorite", false)
+		and not raw.bag.equipment[0].has("favorite") and not raw.bag.material[0].has("favorite"), "FAVORITE: v22 writes only true marks on equipment")
 	_wipe_save()
 	var wrote := SaveDB.write(file)
 	var clean := SaveDB.read()

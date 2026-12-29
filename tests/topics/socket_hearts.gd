@@ -214,7 +214,7 @@ func _test_hearts_trade() -> void:
 	fresh.apply_save(clean.player.inventory)
 	var restored := fresh.stack_at(ref)
 	_check(SaveDB.errors.is_empty() and fresh.words == ["rift","ballista"] and RuneWords.on_piece(restored) == "ballista" and fresh.count_of("heart_dust") == 1,
-		"Rare items, full order and discovery history survive a v21 disk round-trip")
+		"Rare items, full order and discovery history survive a v22 disk round-trip")
 	_check(RuneWords.recreate(fresh,ref,restored,"rift") and fresh.count_of("heart_gale") == 1 and fresh.count_of("heart_cinder") == 1
 		and RuneWords.stats(restored) == {"word_rift":110} and WhiteSockets.patterns(restored.sockets) == ["prism","mirror"], "Both hearts are recoverable, with ordinary patterns and gear power restored")
 

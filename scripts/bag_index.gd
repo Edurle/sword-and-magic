@@ -30,15 +30,23 @@ func _watch(inv: Inventory, tab: String, job: String) -> void:
 		_inventory = inv
 		_contents = inv.revision
 		invalidate()
+	_language(job)
+	if _tab != tab:
+		_tab = tab
+		invalidate()
+
+func _language(job: String) -> void:
 	if _job != job or _locale != I18n.current():
 		_job = job
 		_locale = I18n.current()
 		_names.clear()
 		_lines.clear()
 		invalidate()
-	if _tab != tab:
-		_tab = tab
-		invalidate()
+
+## 单件入包判定不索引整个背包，依旧使用当前职业和语言的词条描述。
+func describe(piece: ItemStack, job: String) -> String:
+	_language(job)
+	return _text(piece)
 
 func _base(def: ItemDef) -> String:
 	if _names.has(def.id):
