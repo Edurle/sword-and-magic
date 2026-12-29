@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：584 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：602 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 1361 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 1374 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）9446 项、没装 9245 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）9544 项、没装 9343 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -33,6 +33,7 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 - **数据层**：每张表一个 DB（`ItemDB` / `SkillDB` / `MonsterDB` …），static、公开函数先 `ensure_loaded()` 懒加载，校验时依赖单向无环。唯一的 autoload 是 `Sound`。
 - **星盘** `StarBook` 按角色保存连通的节点和技能绑定。`ConstellationDB` 读取 `data/constellations.json`，星点按等级计算。训练场临时借到上限，退出恢复。属性并入人物，转化读取施放时的总加成。`StarMotion` 在装备与空中修正之后按 `data/star_motion.json` 改写本次直击，技能提示和星盘预览共用 `StarText`。菱形特殊星从 `StarBook.rule` 取得规则。血契、露华走玩家的资源结算，随行走原有区域跟随，星蚀和蔓星在 `StarImpact` 中复用异常层和来源。
 - **星盘珠宝** `JewelDB` 读取 `data/star_jewels.json`，按关卡 ID 查首领珠宝。结算直接发到角色的 `StarBook.jewels`，`RunLog.jewel` 只存本趟收据。镶孔使用星路起点 ID，转化只读同路原始星点属性，改写通过 `rule` 和 `mods` 应用到本次技能。训练场借满阶，离场还原。退星只回收镶孔，保留珠宝匣。
+- **传奇珠宝** `LegendDB` 从 `data/legend_jewels.json` 校验锻造条件和规则。锻造只扣星尘，收集进度记 1，和普通珠宝共用两个镶孔，最多一颗传奇。星路点亮数决定收益，`StarBook.legend` 提供生效值。蚀血石按实际扣血叠层，碎盾之心在重击出手时耗盾，逆时砂用 `SkillBook.timing` 按实际节省的冷却增加读条。
 - **存档** `SaveDB`：每样东西自己的 `to_save()` / `apply_save()`；尺度是"修到能玩"；结构变了 `VERSION` 加一、在 `_upgrade` 里写升级。
 
 ## 配置驱动

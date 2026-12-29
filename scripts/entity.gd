@@ -28,6 +28,7 @@ extends Node2D
 ##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起、物理和魔法都乘它, 乘数是伤害的最后一步
 ##    (基数 150% + 属性 crit_dmg 的加成, 见 hit_chance / crit_chance / crit_multiplier / damage_taken; 掷骰在 BattleSpace)
 ##    星蚀可将技能暴击的额外部分转成独立流血层，按已过防御的余额平摊。蔓星在定身被致死的直击或跳伤清除前传播一次。
+##    蚀血石使佩戴者的直击与持续伤害都无法暴击。绑定技能打穿无盾目标时再按扣血量追加一层独立流血。
 ##   - 一次攻击的好几段里, 每一段有判定窗口的到了时刻由 _release 放出去一个东西(人物和怪物都会放): 近身判定(AttackDef.Kind.MELEE,
 ##     普攻 / 技能的普通判定段)是一个不动的 Strike(静止的弹幕: 放出去那一刻抄下脚底位置 / 朝向 / 离地高度, 之后不跟着人走);
 ##     飞行物 / 持续区域 / 召唤物是另外几种。实体自己身上不挂判定框
@@ -1052,7 +1053,7 @@ func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 		layer = {"left": time, "total": time, "source": source}
 		if def.regen > 0.0:
 			layer["heal"] = 0.0   # 睡眠回血(任务 83): 这一帧该回的先攒在小数里(见 _regen)
-	# 逐段转化的暴击独立结算。普通流血仍占首层，重上只刷新普通层。
+	# 星蚀与蚀血石的流血逐段独立结算。普通流血仍占首层，重上只刷新普通层。
 	if layers.is_empty() or layer.has("wound"):
 		layers.append(layer)
 	elif layers[0].has("wound"):
@@ -1098,7 +1099,7 @@ func _dot_layer(def: AilmentDef, spec: Dictionary, source: Entity, time: float, 
 			float(source.ignore_magic if def.magic else source.ignore_attack))),
 		"tick": AilmentDB.interval(),
 	}
-	if can_crit:
+	if can_crit and StarImpact.bloodstone(source).is_empty():
 		layer["crit"] = {"chance": source.magic_crit_rate if def.magic else source.crit_rate, "mult": source.crit_multiplier()}
 	return layer
 
@@ -1233,7 +1234,8 @@ func _dot_tick(kind: String, def: AilmentDef, a: Dictionary) -> void:
 		return
 	# 会暴击的持续伤害(任务 78: 判定段写了 dot_crit, 上的时候记下了攻方的暴击率和暴击伤害, 见 apply_ailment): 每一跳掷一次, 暴击率里扣掉自己此刻的暴击抗性;
 	# 暴击的一跳 = 每跳的伤害 x 记下的暴击伤害(至少 2)。没写开关的段没有这一块, 照旧每跳一样多、不暴击
-	if a.has("crit") and randf() * 100.0 < crit_roll_chance(float((a["crit"] as Dictionary)["chance"]), crit_resist):
+	# 即使换上蚀血石时已有能暴击的异常层，也不能在佩戴期间掷出暴击。
+	if a.has("crit") and StarImpact.bloodstone(a.source).is_empty() and randf() * 100.0 < crit_roll_chance(float((a["crit"] as Dictionary)["chance"]), crit_resist):
 		damage = maxi(2, roundi(float(damage) * float((a["crit"] as Dictionary)["mult"])))
 	_take_ailment_damage(kind, def, a, damage)
 
@@ -1423,7 +1425,7 @@ func _can_finish(hitbox: Hitbox, pierce: bool) -> bool:
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点); 伤害减免也一样(最多减到配置的上限, 不到 100%)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var damage := _hit_damage(hitbox, _can_finish(hitbox, false))
-	return _critical_damage(hitbox,damage) if crit else damage
+	return _critical_damage(hitbox,damage) if crit and StarImpact.bloodstone(hitbox.attacker).is_empty() else damage
 
 func _critical_damage(hitbox: Hitbox, base: int) -> int:
 	return maxi(2, roundi(float(base) * hitbox.attacker.crit_multiplier())) if base > 0 else 0
@@ -1470,8 +1472,9 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	var def := hitbox.def
 	var finish := _can_finish(hitbox, pierce)
 	var damage := _hit_damage(hitbox, finish)
+	var stone := StarImpact.bloodstone(attacker)
 	var wounded := false
-	if crit:
+	if crit and stone.is_empty():
 		var critical := _critical_damage(hitbox,damage)
 		if attacker is Player and self is Monster:
 			wounded = StarImpact.wound(attacker,self,def,damage,critical-damage,pierce)
@@ -1490,6 +1493,9 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	hp -= lost
 	if lost > 0:
 		injured.emit()
+		# 破盾当次即使有溢出伤害也不叠层。成功穿透魔盾则按未受阻的直击计算。
+		if not stone.is_empty() and hp > 0 and lost == damage and attacker is Player and self is Monster:
+			wounded = StarImpact.gore(attacker,self,def,lost,stone)
 		if wounded and battle != null:
 			battle.ailment_applied.emit(self,"bleed",attacker)
 		if hp <= 0 and is_rooted() and self is Monster and attacker is Player:

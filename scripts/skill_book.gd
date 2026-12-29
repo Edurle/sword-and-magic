@@ -43,6 +43,8 @@ var _cooldowns: Dictionary = {}
 var _extra_frame := -1
 ## 冷却时间的倍率: 1 = 技能表里的冷却。人物的属性变了的时候 Player._refresh_stats 设(见 cooldown_scale_of); 出手那一刻取一次
 var cooldown_scale := 1.0
+## 人物持有的星盘，独立使用技能书时为空。
+var stars: StarBook
 ## 这个角色重置过几次技能: 下一次重置的花费按它算(见 reset_all / SkillDB.reset_cost)
 var resets := 0
 ## 人物现在是哪一档职业(Player 设的): 技能表里写了 class 的技能, 职业链上有那一档才学得了(JobDB.owns)
@@ -339,12 +341,28 @@ func cooldown_total(id: String) -> float:
 		return 0.0
 	return float(_cooldowns[id]["total"])
 
-## 按现在的倍率, 这个技能放出去冷却会是多长(秒): 技能表里的冷却 x cooldown_scale
-func cooldown_time(def: SkillDef) -> float:
-	return def.cooldown * cooldown_scale
+## cooldown 是实际冷却，charge 是速度修正前的额外读条。逆时砂只换掉上限内的冷却。
+## 面板可以传入即将点亮且绑定技能的试算星盘。实战在扣资源时定下整组数值。
+func timing(def: SkillDef, preview: StarBook = null) -> Dictionary:
+	var base := def.cooldown * cooldown_scale
+	var chart := stars if preview == null else preview
+	if chart == null or base <= 0.0 or chart.form_for(def.id) == "":
+		return {"cooldown":base,"charge":0.0}
+	var rule := chart.legend("hour")
+	if rule.is_empty():
+		return {"cooldown":base,"charge":0.0}
+	var floor_time := def.cooldown * (1.0-CharacterDB.cooldown_cap()/100.0)
+	var saved := minf(base*rule.percent/100.0,maxf(0.0,base-floor_time))
+	var charge := minf(rule.limit_ms/1000.0,saved*rule.ratio/100.0)
+	return {"cooldown":base-saved,"charge":charge}
 
-func start_cooldown(def: SkillDef) -> void:
-	var total := cooldown_time(def)
+func cooldown_time(def: SkillDef) -> float:
+	if stars == null or stars.jewels.sockets.is_empty():
+		return def.cooldown * cooldown_scale
+	return timing(def).cooldown
+
+func start_cooldown(def: SkillDef, snapshot: float = -1.0) -> void:
+	var total := cooldown_time(def) if snapshot < 0.0 else snapshot
 	_cooldowns[def.id] = {"start": _now(), "total": total}
 
 ## 冷却缩减 / 冷却恢复速度(都是百分比: 装备 + 被动 + 增益 - 减益的合计)合出来的冷却倍率(任务 67, 和 DNF 一样)。

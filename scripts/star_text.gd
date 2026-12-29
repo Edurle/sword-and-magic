@@ -65,6 +65,17 @@ static func preview(p: Player, def: SkillDef, form: String, values: Dictionary) 
 	StarMotion.apply(motion,form,values)
 	return before+"    →    "+hits(motion)
 
+## 形态页、技能提示和传奇页均使用相同的实际倍率和速度修正。
+static func legend(p: Player, def: SkillDef, chart: StarBook) -> String:
+	var gore := chart.legend("gore")
+	if not gore.is_empty():
+		return I18n.f("No critical hits  ·  Bleed %d%% over %d s",[int(gore.percent),int(gore.seconds)])
+	if chart.legend("hour").is_empty():
+		return ""
+	var t := p.skills.timing(def,chart)
+	var cast: float = (def.cast_time+t.charge)/p._speed_of(def)
+	return I18n.f("Cooldown %s s  ·  Cast %s s",[I18n.num(t.cooldown,2),I18n.num(cast,2)])
+
 static func source(rule: Dictionary) -> String:
 	match rule["yield"]:
 		"flat": return I18n.t("Total elemental resistance")

@@ -301,7 +301,7 @@ func _sync() -> void:
 	else:
 		_action.text = _refund.text if active else I18n.f("Light path  ·  %d",[price])
 		if form != "":
-			_form_info(form,active,price)
+			_form_info(form,active,price,projected)
 		elif special:
 			_special_info(star,projected.rule(selected))
 		else:
@@ -312,7 +312,7 @@ func _sync() -> void:
 			_error = I18n.f("Refund disconnects %d other stars",[_remove.size()-1])
 	queue_redraw()
 
-func _form_info(form: String, active: bool, price: int) -> void:
+func _form_info(form: String, active: bool, price: int, projected: StarBook) -> void:
 	var def := SkillDB.skill(skill)
 	var learned := p.skills.is_learned(skill)
 	var other := book.form_for(skill)
@@ -326,6 +326,10 @@ func _form_info(form: String, active: bool, price: int) -> void:
 		_action.text = I18n.t("Unbind skill")
 	else:
 		_action.text = I18n.t("Bind skill" if learned else "Preset skill")
+	projected.assign(form,skill,p.class_id)
+	var legend := StarText.legend(p,def,projected)
+	if legend != "":
+		_sample += "   ·   "+legend
 	var effects := StarText.mods(_plan,p)
 	var notes := PackedStringArray()
 	if not effects.is_empty():
@@ -365,6 +369,8 @@ func _special_info(star: Dictionary, rule: Dictionary) -> void:
 		"wound":
 			_explain.text = I18n.f("On a direct skill critical, turn the bonus into bleed dealing %d%% of that bonus over %d s.",[int(rule.percent),int(rule.seconds)])
 			_context.text = I18n.t("Each hit adds a separate bleed. The base hit stays immediate. Keep the original crit if the bleed fails.")
+			if not book.legend("gore").is_empty():
+				_error = I18n.t("No critical hits with Hemlock garnet. This star cannot trigger.")
 			_sample = I18n.t("Example  ·  100 bonus crit damage")
 			_preview = I18n.f("%d bleed damage",[int(rule.percent)])
 		"drift":

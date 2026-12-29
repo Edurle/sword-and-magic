@@ -31,6 +31,7 @@ static func ensure_loaded() -> void:
 		catalog[jewel.id] = jewel
 		for stage: String in jewel.stages:
 			_stages[stage] = jewel.id
+	LegendDB.load_recipes(catalog)
 
 static func _nums(values: Variant, size: int, low: int, high: int) -> bool:
 	if not values is Array or values.size() != size:
@@ -88,11 +89,13 @@ static func amount(tier: int) -> int:
 
 static func title(id: String) -> String:
 	ensure_loaded()
-	return I18n.t(catalog[id].name) if catalog.has(id) else ""
+	var entry: Dictionary = catalog.get(id,LegendDB.catalog.get(id,{}))
+	return I18n.t(entry.get("name",""))
 
 static func tone(id: String) -> Color:
 	ensure_loaded()
-	return Color(catalog[id].color) if catalog.has(id) else Color.WHITE
+	var entry: Dictionary = catalog.get(id,LegendDB.catalog.get(id,{}))
+	return Color(entry.get("color","ffffff"))
 
 static func socket_of(id: String) -> String:
 	var star: Dictionary = ConstellationDB.stars.get(id,{})

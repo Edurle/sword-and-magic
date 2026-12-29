@@ -128,6 +128,13 @@ static func _sum(total: Dictionary, add: Dictionary) -> void:
 		total[key] = int(total.get(key,0))+int(add[key])
 
 ## 无需绑定的特殊机制。所有角色共享规则表，角色只保存点亮的节点。
+## 传奇不需要绑定到特定星路。只在已点亮的镶孔生效，星路越完整，收益越强。
+func legend(id: String) -> Dictionary:
+	var root: Variant = jewels.sockets.find_key(id)
+	if root == null or not lit.has(root) or not LegendDB.catalog.has(id):
+		return {}
+	return LegendDB.effect(id,JewelCase.scale(root,LegendDB.catalog[id],lit))
+
 func rule(id: String) -> Dictionary:
 	if not lit.has(id):
 		return {}

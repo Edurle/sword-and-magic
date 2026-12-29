@@ -1,7 +1,14 @@
 class_name StarImpact
 extends RefCounted
 ## 星蚀把已过防御的暴击增量分期给出。蔓星只在本人定身的敌人被本人击杀时触发。
-## 两者沿用异常的抗性与免疫、来源、头顶图标和战斗记录。配置来自 StarBook.rule。
+## 蚀血石禁止佩戴者暴击，为绑定技能每次穿过防御的直击另加流血。
+## 使用原有异常抗性、免疫、来源与战斗记录。规则来自 StarBook.rule 和 StarBook.legend。
+
+## 已经挂上的持续伤害可能来自已释放的节点。按实际伤害来源查，不能把玩家的禁暴击扩展到其他实体。
+static func bloodstone(source: Variant) -> Dictionary:
+	if is_instance_valid(source) and source is Player and source.stars != null:
+		return source.stars.legend("gore")
+	return {}
 
 static func _valid(p: Player, foe: Monster) -> bool:
 	return p.stars != null and not p.is_dead() and p.team != foe.team and p.arena != null \
@@ -10,14 +17,22 @@ static func _valid(p: Player, foe: Monster) -> bool:
 ## 只替换近战和射击技能的暴击增量；普通攻击、反射弹、追击、持续区域均保留原暴击。
 ## 不可施加、穿盾失败或基础伤害就足以击杀时，保留全部直伤。
 static func wound(p: Player, foe: Monster, move: AttackDef, base: int, bonus: int, pierce: bool) -> bool:
-	if bonus <= 0 or base >= foe.hp or move.skill.is_empty() or move.returned or move.branch or move.pulse_only:
+	if bonus <= 0 or base >= foe.hp or not _valid(p,foe) or foe.shield_against(move.magic,pierce) >= 0:
 		return false
-	if move.kind not in [AttackDef.Kind.MELEE,AttackDef.Kind.SHOT] or not _valid(p,foe):
+	return _bleed(p,foe,move,bonus,p.stars.rule("wound"))
+
+## 蚀血石只让星盘绑定的技能叠层。按实际扣血量计算，不重复扣防御。
+static func gore(p: Player, foe: Monster, move: AttackDef, lost: int, rule: Dictionary) -> bool:
+	if not _valid(p,foe) or p.stars.form_for(move.skill).is_empty():
 		return false
-	var rule := p.stars.rule("wound")
-	if rule.is_empty() or foe.shield_against(move.magic,pierce) >= 0 or AilmentDB.tick_count(rule.seconds) == 0:
+	return _bleed(p,foe,move,lost,rule)
+
+static func _bleed(p: Player, foe: Monster, move: AttackDef, amount: int, rule: Dictionary) -> bool:
+	if rule.is_empty() or move.skill.is_empty() or move.returned or move.branch or move.pulse_only:
 		return false
-	var total := roundi(bonus * rule.percent / 100.0)
+	if move.kind not in [AttackDef.Kind.MELEE,AttackDef.Kind.SHOT] or AilmentDB.tick_count(rule.seconds) == 0:
+		return false
+	var total := roundi(amount * rule.percent / 100.0)
 	return total > 0 and foe.try_ailment({"kind":"bleed","time":rule.seconds,"chance":100.0,"wound":total},p)
 
 ## 在致命一击清除控制之前检查来源；普通定身可触发，传出的定身不可再传。

@@ -1,0 +1,8 @@
+{
+	"rank": 2, "dust": 6,
+	"stones": [
+		{"id":"gore", "name":"Hemlock garnet", "color":"ff7286", "pair":["briar","flare"], "base":10, "step":2, "seconds":2},
+		{"id":"shatter", "name":"Aegis heart", "color":"ffbf55", "pair":["dew","ruby"], "base":80, "step":4, "cap":10},
+		{"id":"hour", "name":"Reversing sand", "color":"86e5ff", "pair":["chime","gale"], "base":30, "step":4, "ratio":25, "limit_ms":1200}
+	]
+}

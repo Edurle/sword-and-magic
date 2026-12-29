@@ -639,8 +639,8 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if def.resets_cooldowns:
 		_row(I18n.t("Cooldown Reset"), I18n.t("All other skills"), UiKit.TEXT)
 	# 读条(配置里的 cast_time, 任务 70): 写身上的速度算出来的实际读条(见 Player.cast_time); 和技能表里的不一样时括号里写原来的, 短了绿字、长了红字
-	if def.cast_time > 0.0:
-		var cast := player.cast_time(def)
+	var cast := player.cast_time(def)
+	if cast > 0.0:
 		if is_equal_approx(cast, def.cast_time):
 			_row(I18n.t("Cast Time"), I18n.f("%.1f s", [def.cast_time]), UiKit.TEXT)
 		else:
@@ -733,6 +733,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 	var star_form := player.stars.form_for(def.id)
 	if star_form != "":
 		var line := I18n.t(ConstellationDB.stars[star_form].name)+"  ·  "+StarText.preview(player,def,star_form,player.stars.mods(player.stat_bonuses))
+		var legend := StarText.legend(player,def,player.stars)
+		if legend != "":
+			line += "\n"+legend
 		effects.append(line)
 	if player.arts.finisher.get("skill") == def.id:
 		effects.append(I18n.t(GearArts.STONE_HINT))

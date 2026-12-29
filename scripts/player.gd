@@ -93,6 +93,8 @@ signal interact_requested(event: RoomEvent)
 ## 放出了一个技能: rank = 几级的, healed = 这个技能回了多少 HP(增益技能可能回血)
 signal star_paid(amount: int)
 signal star_guarded(amount: int)
+## 碎盾之心献祭的盾值和本次职业重击的增伤百分比。
+signal ward_spent(amount: int, boost: int)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
 signal skill_failed(def: SkillDef, reason: String)
@@ -342,6 +344,7 @@ func _ready() -> void:
 	traits = TraitBook.new()
 	traits.changed.connect(_refresh_stats)
 	stars = StarBook.new()
+	skills.stars = stars
 	stars.changed.connect(_refresh_stats)
 	# 职业没定过的是职业表的第一个基础职业(没经过选人界面的新人物; 名字和职业都是 Game 在 _load_progress 里写的, 名字那时一定有了);
 	# 技能书按它判哪些技能学得了
@@ -597,7 +600,7 @@ static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
 ## 这个技能现在放出去冷却会是多长(秒): 技能表里的冷却 x 身上此刻的冷却缩减 / 冷却恢复速度合出来的倍率(见 SkillBook.cooldown_scale_of)。
 ## 技能提示框里写它; 真放出去的那一下记在技能书上(cooldown_total), 之后属性变了它也不变
 func cooldown_time(def: SkillDef) -> float:
-	return def.cooldown * skills.cooldown_scale
+	return skills.cooldown_time(def)
 
 ## 最终冷却缩减(%): 冷却缩减 + 冷却恢复速度合起来、算过上限的数——技能的冷却比技能表短了百分之几(正的); 减益让它长了是负的。人物窗口里写它
 func cooldown_reduction() -> float:
@@ -887,7 +890,8 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		gain_special(arts.value(def.id, "restart"))
 	else:
 		spend_special(special if def.discharge else float(special_cost))
-	skills.start_cooldown(def)
+	var times := skills.timing(def)
+	skills.start_cooldown(def,times.cooldown)
 	if def.resets_cooldowns:
 		# 重置冷却的技能(配置里的 reset): 别的技能的冷却全没了, 自己的开始走。真有技能被重置了才发信号(飘字)
 		var reset := skills.reset_cooldowns_except(def.id)
@@ -920,6 +924,8 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 					segment.fx.tint = ItemDB.ELEMENT_COLORS[element - 1]
 		arts.prepare(motion, self)
 		aerial.prepare(self, def, motion)
+		# 逆时砂沿用真实施法条，读完前不生成法印或放出判定。
+		motion.cast_time += times.charge/speed
 		StarMotion.drift(motion,stars.rule("drift"))
 		# 按本次施放的装备和属性快照改型，共用一次消耗、冷却和职业机制结算。
 		var form := stars.form_for(def.id)
@@ -946,7 +952,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		_drive_strike = _segments.back()
 		_drive_phase = _phase
 		_drive_values = arts.drive(def)
-	if def.cast_time > 0.0:
+	if motion.cast_time > 0.0:
 		# 读条的技能(任务 70): 现在只是在读条。读完了才真的放出去(_on_cast_finished -> _skill_goes_off), 被打断了就什么都不发——
 		# MP 和冷却出手的那一刻就已经扣了 / 开始走了(上面), 和 DNF 一样不退
 		_cast_pending = def
@@ -963,9 +969,9 @@ func _speed_of(def: SkillDef) -> float:
 		return maxf(0.2, 1.0 + float(stat_bonuses.get("attack_speed", 0.0)) / 100.0)
 	return cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
 
-## 这个技能现在放出去要读多久的条(秒): 技能表的读条时间 ÷ 它跟的那个速度。技能提示框里写它; 没有读条的技能是 0
+## 这个技能现在放出去要读多久的条(秒): 基础读条和逆时砂追加时间之和 ÷ 它跟的速度。技能提示框里写它; 没有读条的技能是 0
 func cast_time(def: SkillDef) -> float:
-	return def.cast_time / _speed_of(def)
+	return (def.cast_time + skills.timing(def).charge) / _speed_of(def)
 
 ## 这个技能从开始读条到动作放完一共多长(秒): 读条时间 + 按它跟的速度算过的动作时长。镜头的必杀技特写停这么久(见 Game._on_skill_cast_camera)
 func skill_length(def: SkillDef) -> float:
@@ -1004,7 +1010,35 @@ func _on_cast_finished(_entity: Entity, _def: AttackDef) -> void:
 	_skill_goes_off(def, rank, mix)
 
 # ---------------------------------------------------------------- 技能放出去的东西
-## 技能的一段是放出去的东西(AttackDef.kind 不是 MELEE): 到了时刻 Entity 把它交给这里放出来(见 Entity._tick_attack)。
+## 职业重击的落地、蓄力和普通出手都在 _release 交出本次 _timed 的副本。
+## 只在出手时献祭一次，按当前层剩余盾值算，不发受伤或吸收信号。平手先选物理。
+func _shatter_ward(move: AttackDef) -> void:
+	if shields.is_empty() or not move.skill.is_empty() or move.branch or move.returned:
+		return
+	var rule := stars.legend("shatter")
+	if rule.is_empty():
+		return
+	var kind := -1
+	var amount := 0
+	for k: int in [CharacterDB.Shield.PHYSICAL, CharacterDB.Shield.MAGIC]:
+		var layer: Dictionary = shields.get(k, {})
+		var value := int(layer.get("amount", 0))
+		if value > amount:
+			kind = k
+			amount = value
+	if kind < 0:
+		return
+	var ratio := minf(1.0, amount * 100.0 / (max_hp * rule.cap))
+	var boost := roundi(rule.percent * ratio)
+	move.damage = roundi(move.damage * (100 + boost) / 100.0)
+	var left := _spend_layer(kind, shields[kind])
+	if left > 0:
+		shield_layer_broken.emit(self, kind, left)
+	else:
+		shield_broken.emit(self, kind)
+	ward_spent.emit(amount, boost)
+
+## 技能和近身、远程普攻在判定出现时由 Entity._tick_attack 交到这里。
 ## 飞行物 / 持续区域和怪物的一样, 在基类里放(Entity._release: 飞行物挂在所在的 World 里和实体一起按纵深排序,
 ## 持续区域挂在那块场地的 Arena 下面画在地面上面、实体下面); 召唤物记在 _summons 里:
 ## 同一个技能同时最多 max 只, 超过时最早召的那只消失(见 Summon)
@@ -1012,6 +1046,7 @@ func _release(seg: AttackDef) -> void:
 	if seg.heavy:
 		if input_locked or not spend_special(seg.charge_cost):
 			return
+		_shatter_ward(seg)
 		if seg.steady > 0:
 			# 每次出手单独记下回复量；飞行途中走动不影响这一箭。
 			seg = seg.duplicate()
